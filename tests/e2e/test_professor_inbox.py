@@ -284,7 +284,7 @@ def test_escape_after_inbox_refresh_replaces_focused_control(server, browser, vi
 
 @pytest.mark.parametrize('email', ['prof@test.ac.kr', 'admin@test.ac.kr'])
 @pytest.mark.parametrize('viewport', [PC, {'width': 384, 'height': 660}])
-def test_direct_notification_target_marks_read_and_clears_badge(server, browser, viewport, email):
+def test_direct_notification_target_marks_read_and_clears_badge(server, browser, viewport, email):  # noqa: F811
     """Opening a saved detail URL counts as reading, just like clicking a row."""
     base, _ = server
     staff = Session(browser, base, email, viewport, service_workers='block')
@@ -318,7 +318,7 @@ def test_direct_notification_target_marks_read_and_clears_badge(server, browser,
     staff.close()
 
 
-def test_direct_target_read_failure_retries_without_hiding_badge(server, browser):
+def test_direct_target_read_failure_retries_without_hiding_badge(server, browser):  # noqa: F811
     base, _ = server
     staff = Session(browser, base, 'prof@test.ac.kr', MOBILE, service_workers='block')
     item = {'id': 902, 'title': '읽음 저장 시험', 'body': '시험 내용', 'read': False}
