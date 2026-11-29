@@ -280,3 +280,70 @@ def test_escape_after_inbox_refresh_replaces_focused_control(server, browser, vi
         assert p.locator('.inbox-bell').evaluate('e => e === document.activeElement')
     finally:
         staff.close()
+
+
+@pytest.mark.parametrize('email', ['prof@test.ac.kr', 'admin@test.ac.kr'])
+@pytest.mark.parametrize('viewport', [PC, {'width': 384, 'height': 660}])
+def test_direct_notification_target_marks_read_and_clears_badge(server, browser, viewport, email):
+    """Opening a saved detail URL counts as reading, just like clicking a row."""
+    base, _ = server
+    staff = Session(browser, base, email, viewport, service_workers='block')
+    item = {'id': 901, 'kind': 'created', 'title': '직접 연 알림', 'body': '시험 내용',
+            'url': '#/inbox/901', 'read': False}
+    writes = []
+
+    def inbox(route):
+        if route.request.url.endswith('/target'):
+            route.fulfill(json={'notification': item, 'type': 'booking',
+                                'booking': None, 'unavailable': True})
+        elif route.request.method == 'PUT':
+            writes.append(route.request.url)
+            item['read'] = True
+            route.fulfill(json={'ok': True, 'unread': 0})
+        else:
+            route.fulfill(json={'items': [item], 'unread': int(not item['read']), 'has_more': False})
+
+    staff.page.route('**/api/inbox**', inbox)
+    staff.page.reload()
+    staff.page.get_by_role('button', name='알림 열기, 읽지 않은 알림 1건', exact=True).wait_for()
+    staff.go('/inbox/901')
+    staff.page.get_by_role('heading', name='직접 연 알림', exact=True).wait_for()
+    assert len(writes) == 1
+    staff.page.get_by_role('button', name='알림 열기', exact=True).wait_for()
+    assert staff.page.locator('.inbox-badge').is_hidden()
+    staff.page.reload()
+    staff.page.get_by_role('heading', name='직접 연 알림', exact=True).wait_for()
+    assert len(writes) == 1  # Already-read details do not create another write.
+    assert staff.page.locator('.inbox-badge').is_hidden()
+    staff.close()
+
+
+def test_direct_target_read_failure_retries_without_hiding_badge(server, browser):
+    base, _ = server
+    staff = Session(browser, base, 'prof@test.ac.kr', MOBILE, service_workers='block')
+    item = {'id': 902, 'title': '읽음 저장 시험', 'body': '시험 내용', 'read': False}
+    writes = []
+
+    def inbox(route):
+        if route.request.url.endswith('/target'):
+            route.fulfill(json={'notification': item, 'type': 'booking', 'unavailable': True})
+        elif route.request.method == 'PUT':
+            writes.append(route.request.url)
+            if len(writes) == 1:
+                route.fulfill(status=503, json={'message': '읽음 저장 실패'})
+            else:
+                item['read'] = True
+                route.fulfill(json={'ok': True, 'unread': 0})
+        else:
+            route.fulfill(json={'items': [], 'unread': int(not item['read'])})
+
+    staff.page.route('**/api/inbox**', inbox)
+    staff.go('/inbox/902')
+    staff.page.get_by_text('읽음 저장 실패', exact=True).wait_for()
+    staff.page.get_by_role('button', name='알림 열기, 읽지 않은 알림 1건', exact=True).wait_for()
+    staff.page.locator('#view').get_by_role('button', name='다시 시도', exact=True).click()
+    staff.page.get_by_role('heading', name='읽음 저장 시험', exact=True).wait_for()
+    staff.page.get_by_role('button', name='알림 열기', exact=True).wait_for()
+    assert staff.page.locator('.inbox-badge').is_hidden()
+    assert len(writes) == 2
+    staff.ctx.close()  # Expected 503 logs are intentional.
