@@ -18,7 +18,8 @@ def test_reschedule_checks_both_thirty_minute_boundaries(app, clients, old_secon
     slots = make_slots(clients["prof"])
     student = clients["s1"]
     bid = student.post("/api/bookings", json={"slot_id": slots[0]}).json()["id"]
-    now = utcnow()
+    with app.state.SessionLocal() as db:
+        now = db.get(Slot, slots[0]).start_at - timedelta(hours=1)
     with app.state.SessionLocal.begin() as db:
         for sid, seconds in zip(slots[:2], [old_seconds, new_seconds], strict=True):
             slot = db.get(Slot, sid)

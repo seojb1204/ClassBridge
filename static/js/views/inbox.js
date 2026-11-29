@@ -110,6 +110,13 @@ export async function render(root) {
 export async function renderTarget(root, { id }) {
   const data = await get(`/api/inbox/${encodeURIComponent(id)}/target`);
   if (!root.isConnected) return;
+  // Saved/detail links bypass the list click handlers. Persist the read only
+  // after ownership is resolved, and publish the authoritative badge count.
+  // A failed save uses the route's retry UI instead of pretending it succeeded.
+  if (data.notification.read === false) {
+    await markInboxRead(encodeURIComponent(id));
+    if (!root.isConnected) return;
+  }
   if (data.type === "suggestion") { location.hash = "#/suggestions"; return; }
   const back = h("a", { class: "btn", href: "#/inbox" }, "알림 목록으로");
   if (data.type === "booking" && data.booking) {

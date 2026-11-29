@@ -682,12 +682,13 @@ def test_new_booking_rechecks_staff_time_edit_after_slot_lock(pg_app):
             waiting.set()
     with pg_app.state.SessionLocal() as staff_db:
         slot = staff_db.scalar(select(Slot).where(Slot.id == sid).with_for_update())
+        now = slot.start_at - timedelta(hours=1)  # Keep the race on a bookable weekday.
         event.listen(pg_app.state.engine, 'before_cursor_execute', observe)
         try:
             def attempt():
                 with pg_app.state.SessionLocal() as db:
                     try:
-                        booking_service.book(db, db.get(User, uid), sid)
+                        booking_service.book(db, db.get(User, uid), sid, now=now)
                         return 'accepted'
                     except Conflict as error:
                         return error.code
@@ -695,7 +696,6 @@ def test_new_booking_rechecks_staff_time_edit_after_slot_lock(pg_app):
                 future = pool.submit(attempt)
                 try:
                     assert waiting.wait(5), 'booking did not acquire slot lock'
-                    now = utcnow()
                     slot.start_at, slot.end_at = now + timedelta(minutes=5), now + timedelta(minutes=35)
                     staff_db.commit()
                 finally:
