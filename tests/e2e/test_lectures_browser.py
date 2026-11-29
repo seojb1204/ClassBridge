@@ -1,7 +1,10 @@
 import os
+from datetime import timedelta
 
 import pytest
 
+from app.db import utcnow
+from app.timeutil import today_kst
 from tests.e2e.test_e2e import MOBILE, PC, Session, browser, server  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
@@ -17,6 +20,8 @@ def test_staff_manual_lecture_same_calendar(server, browser, viewport):  # noqa:
     p.get_by_role("button", name="강의", exact=True).click()
     dialog = p.locator(".lecture-create-form")
     dialog.get_by_label("강의명", exact=True).fill("수동 강의 브라우저 " + str(viewport["width"]))
+    today = today_kst(utcnow())
+    dialog.get_by_label("날짜", exact=True).fill((today - timedelta(days=today.weekday())).isoformat())
     dialog.get_by_label("시작 (한국 시간)", exact=True).fill("20:05" if viewport == PC else "21:05")
     dialog.get_by_label("종료 (한국 시간)", exact=True).fill("20:50" if viewport == PC else "21:50")
     dialog.get_by_role("button", name="강의 저장", exact=True).click()

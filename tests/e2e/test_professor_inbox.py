@@ -338,6 +338,8 @@ def test_direct_target_read_failure_retries_without_hiding_badge(server, browser
             route.fulfill(json={'items': [], 'unread': int(not item['read'])})
 
     staff.page.route('**/api/inbox**', inbox)
+    staff.page.reload()
+    staff.page.get_by_role('button', name='알림 열기, 읽지 않은 알림 1건', exact=True).wait_for()
     staff.go('/inbox/902')
     staff.page.get_by_text('읽음 저장 실패', exact=True).wait_for()
     staff.page.get_by_role('button', name='알림 열기, 읽지 않은 알림 1건', exact=True).wait_for()

@@ -7,7 +7,6 @@ from sqlalchemy import select
 
 from app.config import ConfigError, Settings, load_settings
 from app.core.errors import Conflict
-from app.db import utcnow
 from app.models import Notification, Slot, User
 from app.services import analysis_service, booking_service, notifications
 from tests.conftest import make_slots
@@ -74,7 +73,7 @@ def test_booking_refreshes_stale_slot_before_deadline_check(app, clients):
         stale = db.get(Slot, sid)
         actor = db.get(User, clients['s1'].me['id'])
         # Independent SQL change represents data newer than this Session's identity map.
-        now = utcnow()
+        now = stale.start_at - timedelta(hours=1)  # Weekday clock, independent of execution date.
         db.execute(update(Slot).where(Slot.id == sid).values(
             start_at=now + timedelta(minutes=5), end_at=now + timedelta(minutes=35))
             .execution_options(synchronize_session=False))

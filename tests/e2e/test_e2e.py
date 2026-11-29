@@ -1012,7 +1012,8 @@ def test_developer_support_private_conversation_and_menu(server, browser):
 def test_mobile_reserved_student_counts_in_staff_views(server, browser):
     base, _ = server
     prof = Session(browser, base, "prof@test.ac.kr", MOBILE, service_workers="block")
-    day = today_kst(utcnow()).isoformat()
+    today = today_kst(utcnow())
+    day = (today - timedelta(days=today.weekday())).isoformat()  # Visible Monday, including weekend runs.
     slots = [{"id": 9000 + i, "start_at": f"{day}T10:{i * 5:02d}:00+09:00",
               "end_at": f"{day}T11:00:00+09:00", "kind": "individual", "capacity": 1,
               "remaining": 1 if i < 2 or i > 3 else 0, "status": "cancelled" if i == 4 else "open",
