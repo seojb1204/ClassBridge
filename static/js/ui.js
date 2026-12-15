@@ -32,22 +32,27 @@ export function toast(message, kind = "info") {
   t.setAttribute("aria-label", `${message} · 알림 닫기`);
   t.style.cursor = "pointer";
   let timer;
+  // Removing the next toast on pointerdown moves the one being clicked
+  // before pointerup. Leave the stack still until the chosen toast closes.
+  const dismissOutside = event => {
+    if (!event.composedPath().includes(box)) dismiss();
+  };
   const dismiss = () => {
     clearTimeout(timer);
     currentToasts.delete(key);
-    document.removeEventListener("pointerdown", dismiss);
-    document.removeEventListener("keydown", dismiss);
+    document.removeEventListener("pointerdown", dismissOutside);
+    document.removeEventListener("keydown", dismissOutside);
     t.remove();
   };
   t.addEventListener("click", dismiss);
   t.addEventListener("keydown", event => {
-    if (["Enter", " ", "Escape"].includes(event.key)) { event.preventDefault(); dismiss(); }
+    if (["Enter", " ", "Escape"].includes(event.key)) { event.preventDefault(); event.stopPropagation(); dismiss(); }
   });
   box.append(t);
   currentToasts.set(key, dismiss);
   if (kind !== "error") {
-    document.addEventListener("pointerdown", dismiss, { once: true });
-    document.addEventListener("keydown", dismiss, { once: true });
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("keydown", dismissOutside);
   }
   timer = setTimeout(dismiss, kind === "error" ? 6000 : 3500);
 }

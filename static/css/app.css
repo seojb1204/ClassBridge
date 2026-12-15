@@ -258,6 +258,11 @@ code { font-size: .78rem; word-break: break-all; }
 .toast { background: var(--text); color: #fff; padding: .7rem 1rem; border-radius: 10px; box-shadow: var(--shadow); max-width: 360px; }
 .toast-success { background: var(--mine); }
 .toast-error { background: var(--danger); }
+/* Keep repeated actions in the dialog footer available immediately after saving. */
+body:has(#modal-root .modal) .toasts { top: max(.25rem, env(safe-area-inset-top)); bottom: auto; }
+body:has(#modal-root .modal) .toast-success { padding-block: .5rem; font-size: .925rem; }
+.toasts { pointer-events: none; }
+.toast { pointer-events: auto; overflow-wrap: anywhere; }
 
 .login-box { max-width: 420px; margin: 4rem auto; text-align: center; display: flex; flex-direction: column; gap: .75rem; }
 .dev-login { text-align: left; border-top: 1px dashed var(--line); padding-top: .75rem; }

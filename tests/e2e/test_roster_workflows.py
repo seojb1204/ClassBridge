@@ -54,6 +54,12 @@ def test_find_group_member_fix_outcome_and_keep_today_page(server, browser):  # 
     dialog.get_by_label("교수자 상담 기록", exact=True).fill("지원 전공 비교")
     dialog.get_by_role("button", name="기록 저장").click()
     prof.toast("상담 기록을 저장했습니다")
+    # The success notice must not consume the next tap in the action area.
+    toast = p.locator(".toast-success").bounding_box()
+    actions = dialog.locator(".modal-actions").bounding_box()
+    heading = dialog.get_by_role("heading").bounding_box()
+    assert toast["y"] + toast["height"] <= heading["y"] < actions["y"]
+    capture(prof, "group-saved")
     dialog.get_by_role("button", name="미참석", exact=True).click()
     expect(dialog).to_contain_text("이겨울 · 미참석")
     dialog.get_by_role("button", name="상담 완료", exact=True).click()
