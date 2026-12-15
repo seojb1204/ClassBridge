@@ -5,10 +5,12 @@ from typing import Literal
 
 from pydantic import AwareDatetime, BaseModel, Field, StrictInt
 
+from app.schemas.inputs import InputModel
+
 QType = Literal["short", "long", "single", "multi", "dropdown", "scale5"]
 
 
-class QuestionIn(BaseModel):
+class QuestionIn(InputModel):
     qtype: QType
     title: str = Field(max_length=500)
     required: bool = False
@@ -22,7 +24,7 @@ class QuestionOut(QuestionIn):
     model_config = {"from_attributes": True}
 
 
-class SurveyCreateIn(BaseModel):
+class SurveyCreateIn(InputModel):
     access_mode: Literal["login", "anonymous"] = "login"
     title: str = Field(max_length=200)
     description: str = Field(default="", max_length=5000)
@@ -34,7 +36,7 @@ class SurveyCreateIn(BaseModel):
     min_results: StrictInt | None = Field(default=None, ge=1, le=50)
 
 
-class SurveyRevisionIn(BaseModel):
+class SurveyRevisionIn(InputModel):
     expected_revision: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
 
 
@@ -117,6 +119,6 @@ class SurveyStudentOut(SurveyOut):
     is_open: bool
 
 
-class SubmitIn(BaseModel):
+class SubmitIn(InputModel):
     # key = 문항 id(문자열), value = 응답
     answers: dict[str, str | StrictInt | list[str] | None] = Field(max_length=50)

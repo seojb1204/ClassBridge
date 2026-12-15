@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.schemas.inputs import InputModel
+
 Role = Literal["student", "professor", "admin"]
 
 
@@ -20,7 +22,7 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class UserSearchIn(BaseModel):
+class UserSearchIn(InputModel):
     q: str = Field("", max_length=80)
     role: Role | None = None
     offset: int = Field(0, ge=0, le=1_000_000)
@@ -44,7 +46,7 @@ class MeOut(BaseModel):
     features: dict[str, bool | str]
 
 
-class AccountStateIn(BaseModel):
+class AccountStateIn(InputModel):
     expected_role: Role | None = None
     expected_active: bool | None = None
 
@@ -57,7 +59,7 @@ class ActiveChangeIn(AccountStateIn):
     is_active: bool
 
 
-class DevLoginIn(BaseModel):
+class DevLoginIn(InputModel):
     remember: bool = False
     email: str = Field(min_length=3, max_length=320)
     name: str = Field(default="", max_length=100)

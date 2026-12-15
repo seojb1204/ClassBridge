@@ -14,6 +14,7 @@ from app.core.permissions import P
 from app.db import get_db, utcnow
 from app.models import Notification
 from app.repositories import audit as audit_repo
+from app.schemas.inputs import DbInt, InputModel
 from app.services.personal_alerts import EMAIL_PAUSED, Preferences, devices, email_paused, preferences
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -111,7 +112,7 @@ def save_preferences(body: Preferences, p: Principal = Depends(require(P.BOOKING
     return body
 
 
-class DeviceIn(BaseModel):
+class DeviceIn(InputModel):
     endpoint: str
 
 
@@ -199,13 +200,13 @@ def notifications(request: Request, p: Principal = Depends(require(P.SETTINGS_MA
                        "event_key": r.event_key} for r in rows]}
 
 
-class NotificationResolveIn(BaseModel):
+class NotificationResolveIn(InputModel):
     action: Literal["retry", "confirmed_sent", "skip"]
     acknowledge: bool = False
 
 
 @router.post("/notifications/{notification_id}/resolve")
-def resolve_notification(notification_id: int, body: NotificationResolveIn, request: Request,
+def resolve_notification(notification_id: DbInt, body: NotificationResolveIn, request: Request,
                          p: Principal = Depends(require(P.SETTINGS_MANAGE)), db: Session = Depends(get_db)):
     if not body.acknowledge:
         raise BadRequest("발신함 확인 및 중복 발송 가능성을 확인해 주세요")

@@ -3,7 +3,7 @@ import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,12 +14,13 @@ from app.db import get_db, utcnow
 from app.models import User
 from app.models.support import SupportMessage, SupportTicket
 from app.repositories import audit
+from app.schemas.inputs import DbInt, InputModel
 
 router = APIRouter(prefix="/api/support", tags=["support"])
 Status = Literal["received", "reviewing", "completed"]
 
 
-class MessageIn(BaseModel):
+class MessageIn(InputModel):
     content: str = Field(min_length=1, max_length=4000)
 
     @field_validator("content")
@@ -55,7 +56,7 @@ class TicketIn(MessageIn):
         return cls.clean(value)
 
 
-class ReadIn(BaseModel):
+class ReadIn(InputModel):
     updated_at: AwareDatetime
 
 
@@ -63,7 +64,7 @@ class ReplyIn(MessageIn):
     expected_updated_at: AwareDatetime | None = None
 
 
-class StatusIn(BaseModel):
+class StatusIn(InputModel):
     status: Status
     expected_updated_at: AwareDatetime | None = None
 
@@ -139,7 +140,7 @@ def create(body: TicketIn, request: Request, p: Principal = Depends(require(P.SL
 
 
 @router.get("/tickets/{tid}")
-def detail(tid: int, inbox: bool = False, p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
+def detail(tid: DbInt, inbox: bool = False, p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     item = _ticket(db, p, tid, inbox)
     messages = db.scalars(select(SupportMessage).where(SupportMessage.ticket_id == tid).order_by(SupportMessage.id))
     result = {**_summary(item, inbox), "page_path": item.page_path,
@@ -152,7 +153,7 @@ def detail(tid: int, inbox: bool = False, p: Principal = Depends(require(P.SLOT_
 
 
 @router.post("/tickets/{tid}/read", status_code=204)
-def mark_read(tid: int, body: ReadIn, inbox: bool = False,
+def mark_read(tid: DbInt, body: ReadIn, inbox: bool = False,
               p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     item = _ticket(db, p, tid, inbox, lock=True)
     # A reply/status arriving since the displayed version must stay unread.
@@ -165,7 +166,7 @@ def mark_read(tid: int, body: ReadIn, inbox: bool = False,
 
 
 @router.post("/tickets/{tid}/messages", status_code=201)
-def respond(tid: int, body: ReplyIn, request: Request, inbox: bool = False,
+def respond(tid: DbInt, body: ReplyIn, request: Request, inbox: bool = False,
             p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     item = _ticket(db, p, tid, inbox, lock=True)
     _check_version(item, body.expected_updated_at)
@@ -186,7 +187,7 @@ def respond(tid: int, body: ReplyIn, request: Request, inbox: bool = False,
 
 
 @router.put("/tickets/{tid}/status", status_code=204)
-def status(tid: int, body: StatusIn, p: Principal = Depends(require(P.SUPPORT_MANAGE)), db: Session = Depends(get_db)):
+def status(tid: DbInt, body: StatusIn, p: Principal = Depends(require(P.SUPPORT_MANAGE)), db: Session = Depends(get_db)):
     item = _ticket(db, p, tid, True, lock=True)
     _check_version(item, body.expected_updated_at)
     if item.status != body.status:

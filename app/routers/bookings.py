@@ -35,6 +35,7 @@ from app.schemas.bookings import (
     StudentChoices,
     StudentSearchIn,
 )
+from app.schemas.inputs import DbInt, DbText
 from app.services import booking_service as svc
 from app.services import staff_insights as insights_svc
 from app.services.booking_revisions import note_revision, slot_revision
@@ -45,7 +46,7 @@ router = APIRouter(prefix="/api", tags=["bookings"])
 
 @router.get("/staff/booking-events")
 def booking_events(kind: Literal["all", "cancel", "change"] = "all",
-                   before_id: int | None = Query(None, ge=1), limit: int = Query(30, ge=1, le=100),
+                   before_id: int | None = Query(None, ge=1, le=2_147_483_647), limit: int = Query(30, ge=1, le=100),
                    p: Principal = Depends(require(P.BOOKING_MANAGE)), db: Session = Depends(get_db)):
     from app.services.booking_activity import list_activity
     return list_activity(db, kind, before_id, limit)
@@ -118,14 +119,14 @@ def replace_unbooked_slots(body: SlotReplaceIn, p: Principal = Depends(require(P
 
 
 @router.patch("/slots/{slot_id}")
-def update_slot(slot_id: int, body: SlotUpdateIn, p: Principal = Depends(require(P.SLOT_MANAGE)),
+def update_slot(slot_id: DbInt, body: SlotUpdateIn, p: Principal = Depends(require(P.SLOT_MANAGE)),
                 db: Session = Depends(get_db)):
     s = svc.update_slot(db, p.user, slot_id, **body.model_dump(exclude_unset=True))
     return {"id": s.id, "capacity": s.capacity, "kind": s.kind, "booked_count": s.booked_count}
 
 
 @router.post("/slots/{slot_id}/cancel")
-def cancel_slot(slot_id: int, body: SlotCancelIn, p: Principal = Depends(require(P.SLOT_MANAGE)),
+def cancel_slot(slot_id: DbInt, body: SlotCancelIn, p: Principal = Depends(require(P.SLOT_MANAGE)),
                 db: Session = Depends(get_db)):
     return svc.cancel_slot(db, p.user, slot_id, body.force, body.reason,
                            expected_revision=body.expected_revision, expected_booking_ids=body.expected_booking_ids)
@@ -150,13 +151,13 @@ def create_booking(body: BookingCreateIn, p: Principal = Depends(require(P.SLOT_
 
 
 @router.post("/bookings/{booking_id}/cancel")
-def cancel_booking(booking_id: int, body: BookingCancelIn, p: Principal = Depends(require(P.SLOT_VIEW)),
+def cancel_booking(booking_id: DbInt, body: BookingCancelIn, p: Principal = Depends(require(P.SLOT_VIEW)),
                    db: Session = Depends(get_db)):
     return _out(p, db, svc.cancel(db, p.user, booking_id, body.reason, expected_slot_id=body.expected_slot_id))
 
 
 @router.post("/bookings/{booking_id}/reschedule")
-def reschedule_booking(booking_id: int, body: BookingRescheduleIn,
+def reschedule_booking(booking_id: DbInt, body: BookingRescheduleIn,
                        p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     return _out(p, db, svc.reschedule(db, p.user, booking_id, body.new_slot_id, body.reason,
                                       expected_new_slot_revision=body.expected_new_slot_revision,
@@ -172,9 +173,9 @@ def staff_overview(days: int = Query(90, ge=1, le=365),
 
 
 @router.get("/staff/notes", response_model=ConsultationNotesPage)
-def staff_notes(q: str = Query("", max_length=80),
+def staff_notes(q: DbText = Query("", max_length=80),
                 limit: int = Query(20, ge=1, le=50),
-                offset: int = Query(0, ge=0, le=100000),
+                offset: DbInt = Query(0, ge=0, le=100000),
                 p: Principal = Depends(require(P.CONSULT_NOTE)),
                 db: Session = Depends(get_db)):
     return insights_svc.notes(db, q, limit, offset)
@@ -212,7 +213,7 @@ def find_student_bookings(body: StaffBookingSearchIn, response: Response,
 
 
 @router.post("/bookings/{booking_id}/outcome", response_model=StaffBookingOut)
-def set_outcome(booking_id: int, body: OutcomeIn, p: Principal = Depends(require(P.BOOKING_MANAGE)),
+def set_outcome(booking_id: DbInt, body: OutcomeIn, p: Principal = Depends(require(P.BOOKING_MANAGE)),
                 db: Session = Depends(get_db)):
     b = svc.set_outcome(db, p.user, booking_id, body.outcome, expected_status=body.expected_status,
                         expected_slot_id=body.expected_slot_id)
@@ -220,27 +221,27 @@ def set_outcome(booking_id: int, body: OutcomeIn, p: Principal = Depends(require
 
 
 @router.get("/bookings/{booking_id}/note")
-def get_note(booking_id: int, p: Principal = Depends(require(P.CONSULT_NOTE)),
+def get_note(booking_id: DbInt, p: Principal = Depends(require(P.CONSULT_NOTE)),
              db: Session = Depends(get_db)):
     note = svc.get_note(db, p.user, booking_id)
     return {"note": note, "note_revision": note_revision(note)}
 
 
 @router.put("/bookings/{booking_id}/note", response_model=StaffBookingOut)
-def set_note(booking_id: int, body: NoteIn, p: Principal = Depends(require(P.CONSULT_NOTE)),
+def set_note(booking_id: DbInt, body: NoteIn, p: Principal = Depends(require(P.CONSULT_NOTE)),
              db: Session = Depends(get_db)):
     b = svc.set_note(db, p.user, booking_id, body.note, expected_note_revision=body.expected_note_revision)
     return _staff_out(b, _student(db, b))
 
 
 @router.get("/bookings/{booking_id}/history", response_model=list[EventOut])
-def history(booking_id: int, p: Principal = Depends(require(P.BOOKING_MANAGE)),
+def history(booking_id: DbInt, p: Principal = Depends(require(P.BOOKING_MANAGE)),
             db: Session = Depends(get_db)):
     return svc.booking_history(db, p.user, booking_id)
 
 
 @router.get("/students", response_model=list[StudentChoice])
-def list_students(q: str | None = None, p: Principal = Depends(require(P.BOOKING_MANAGE)),
+def list_students(q: DbText | None = None, p: Principal = Depends(require(P.BOOKING_MANAGE)),
                   db: Session = Depends(get_db)):
     """대리 예약용 학생 목록 (활성 학생의 이름·이메일만)."""
     return users_repo.student_choices(db, q)
@@ -255,19 +256,19 @@ def find_students(body: StudentSearchIn, p: Principal = Depends(require(P.BOOKIN
 
 
 @router.delete("/slots/{slot_id}", status_code=204)
-def delete_empty_slot(slot_id: int, p: Principal = Depends(require(P.SLOT_MANAGE)),
+def delete_empty_slot(slot_id: DbInt, p: Principal = Depends(require(P.SLOT_MANAGE)),
                       db: Session = Depends(get_db)):
     svc.delete_empty_cancelled_slot(db, p.user, slot_id)
 
 
 @router.get("/bookings/{booking_id}/updates")
-def student_updates(booking_id: int, p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
+def student_updates(booking_id: DbInt, p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
     from app.services.student_updates import detail
     return detail(db, p.user.id, booking_id)
 
 
 @router.post("/bookings/{booking_id}/updates/{event_id}/read", status_code=204)
-def read_student_update(booking_id: int, event_id: int,
+def read_student_update(booking_id: DbInt, event_id: DbInt,
                         p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
     from app.services.student_updates import mark_read
     mark_read(db, p.user.id, booking_id, event_id)

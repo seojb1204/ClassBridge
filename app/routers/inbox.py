@@ -8,6 +8,7 @@ from app.core.errors import Forbidden, NotFound
 from app.core.permissions import P
 from app.db import get_db, utcnow
 from app.models.inbox import InboxNotification
+from app.schemas.inputs import DbInt
 from app.services.inbox import BOOKING_ACTIONS, booking_targets, public_item
 
 router = APIRouter(prefix="/api/inbox", tags=["inbox"])
@@ -21,7 +22,7 @@ def staff(p: Principal = Depends(require(P.BOOKING_MANAGE))):
 
 @router.get("")
 def listing(p: Principal = Depends(staff), db: Session = Depends(get_db),
-            limit: int = Query(100, ge=1, le=100), before_id: int | None = Query(None, ge=1),
+            limit: int = Query(100, ge=1, le=100), before_id: int | None = Query(None, ge=1, le=2_147_483_647),
             unread_only: bool = False):
     # "Newest" means most recently available, not insertion/receipt order.
     own = (InboxNotification.recipient_id == p.id) & (InboxNotification.available_at <= utcnow())
@@ -61,7 +62,7 @@ def read_all(p: Principal = Depends(staff), db: Session = Depends(get_db)):
 
 
 @router.put("/{notification_id}/read")
-def read(notification_id: int, p: Principal = Depends(staff), db: Session = Depends(get_db)):
+def read(notification_id: DbInt, p: Principal = Depends(staff), db: Session = Depends(get_db)):
     row = db.scalar(select(InboxNotification).where(InboxNotification.id == notification_id,
         InboxNotification.recipient_id == p.id, InboxNotification.available_at <= utcnow()).with_for_update())
     if row is None:
@@ -73,7 +74,7 @@ def read(notification_id: int, p: Principal = Depends(staff), db: Session = Depe
 
 
 @router.get("/{notification_id}/target")
-def target(notification_id: int, p: Principal = Depends(staff), db: Session = Depends(get_db)):
+def target(notification_id: DbInt, p: Principal = Depends(staff), db: Session = Depends(get_db)):
     """Resolve only an owned, arrived notification. No schema migration or inferred IDs."""
     from app.routers.bookings import _staff_out
     row = db.scalar(select(InboxNotification).where(

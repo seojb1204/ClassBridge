@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import ConfigDict, Field, field_validator, model_validator
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -13,12 +13,13 @@ from app.core.permissions import P
 from app.db import get_db, utcnow
 from app.models import AppSetting
 from app.repositories import audit
+from app.schemas.inputs import InputModel
 
 router = APIRouter(prefix="/api/announcement", tags=["announcement"])
 KEY = "booking_announcement"
 
 
-class AnnouncementIn(BaseModel):
+class AnnouncementIn(InputModel):
     model_config = ConfigDict(extra="forbid")
     title: str = Field(max_length=100)
     body: str = Field(max_length=2000)

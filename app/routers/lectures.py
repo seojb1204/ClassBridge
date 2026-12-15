@@ -5,7 +5,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -16,6 +16,7 @@ from app.db import get_db
 from app.models.lecture import Lecture
 from app.repositories import audit
 from app.schemas.bookings import Revision
+from app.schemas.inputs import DbInt, InputModel
 from app.services.booking_revisions import lecture_revision
 from app.services.booking_service import kst_range
 from app.services.calendar_policy import exclude_dates
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/api/lectures", tags=["lectures"])
 KST = ZoneInfo("Asia/Seoul")
 
 
-class LectureInput(BaseModel):
+class LectureInput(InputModel):
     expected_revision: Revision | None = None
     title: str = Field(min_length=1, max_length=120)
     location: str = Field(default="", max_length=200)
@@ -54,7 +55,7 @@ class LectureInput(BaseModel):
         return self
 
 
-class LectureCancelIn(BaseModel):
+class LectureCancelIn(InputModel):
     expected_revisions: list[Revision] | None = Field(None, min_length=1, max_length=26)
 
 
@@ -127,7 +128,7 @@ def create(body: LectureInput, p: Principal = Depends(require(P.SLOT_MANAGE)), d
 
 @router.patch("/{identifier}")
 def update(
-    identifier: int, body: LectureInput, p: Principal = Depends(require(P.SLOT_MANAGE)), db: Session = Depends(get_db)
+    identifier: DbInt, body: LectureInput, p: Principal = Depends(require(P.SLOT_MANAGE)), db: Session = Depends(get_db)
 ):
     lock_lecture_write(db, p.id)
     row = db.get(Lecture, identifier)
@@ -153,7 +154,7 @@ def _series(db: Session, row: Lecture) -> list[Lecture]:
 
 
 @router.get("/{identifier}/series")
-def series_preview(identifier: int, p: Principal = Depends(require(P.SLOT_MANAGE)), db: Session = Depends(get_db)):
+def series_preview(identifier: DbInt, p: Principal = Depends(require(P.SLOT_MANAGE)), db: Session = Depends(get_db)):
     row = db.get(Lecture, identifier)
     if not row or row.status != "active":
         raise NotFound("강의를 찾을 수 없습니다")
@@ -162,7 +163,7 @@ def series_preview(identifier: int, p: Principal = Depends(require(P.SLOT_MANAGE
 
 @router.post("/{identifier}/cancel")
 def cancel(
-    identifier: int, series: bool = False, body: LectureCancelIn | None = None,
+    identifier: DbInt, series: bool = False, body: LectureCancelIn | None = None,
     p: Principal = Depends(require(P.SLOT_MANAGE)), db: Session = Depends(get_db)
 ):
     lock_lecture_write(db, p.id)

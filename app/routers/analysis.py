@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require
@@ -11,12 +10,13 @@ from app.core.errors import Forbidden
 from app.core.features import require_suggestions, require_surveys
 from app.core.permissions import P
 from app.db import get_db
+from app.schemas.inputs import InputModel
 from app.services import analysis_service
 
 router = APIRouter(prefix="/api/analysis", tags=["analysis"])
 
 
-class AnalyzeIn(BaseModel):
+class AnalyzeIn(InputModel):
     source: Literal["suggestions", "survey"]
     survey_id: int | None = None
 

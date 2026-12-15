@@ -2,7 +2,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import AwareDatetime, BaseModel, Field, field_validator
+from pydantic import AwareDatetime, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -10,12 +10,13 @@ from app.core.auth import Principal, require
 from app.core.permissions import P
 from app.db import get_db
 from app.models.staff_reminder import StaffReminder
+from app.schemas.inputs import InputModel
 from app.services import staff_reminders as svc
 
 router = APIRouter(prefix='/api/admin/staff-reminders', tags=['admin'])
 
 
-class Create(BaseModel):
+class Create(InputModel):
     id: UUID
     recipient_id: int = Field(gt=0)
     message: str = Field(min_length=1, max_length=240)

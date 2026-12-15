@@ -74,7 +74,7 @@ def update_settings(db: Session, actor_id: int, changes: dict[str, object]) -> d
     for key, value in changes.items():
         spec = SPECS.get(key)
         if spec is None:
-            raise BadRequest(f"알 수 없는 설정: {key}")
+            raise BadRequest("알 수 없는 설정 항목입니다")
         if not isinstance(value, int) or isinstance(value, bool) or not (spec.lo <= value <= spec.hi):
             raise BadRequest(f"{spec.label} 값은 {spec.lo}~{spec.hi} 사이 정수여야 합니다")
         if expected is not None and expected.get(key) != before[key]:

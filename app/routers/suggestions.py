@@ -18,6 +18,7 @@ from app.core.permissions import P
 from app.db import get_db, utcnow
 from app.models.suggestion import Suggestion, SuggestionReply
 from app.repositories import suggestions as repo
+from app.schemas.inputs import DbInt, DbText, InputModel
 from app.services import feedback_management as management
 from app.services import suggestion_service as svc
 
@@ -25,7 +26,7 @@ router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
 Category = Literal["lecture", "assignment", "exam", "facility", "other"]
 
 
-class SuggestionIn(BaseModel):
+class SuggestionIn(InputModel):
     category: Category
     content: str = Field(max_length=4000)
     is_public: bool = False
@@ -52,7 +53,7 @@ class SuggestionOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class StatusIn(BaseModel):
+class StatusIn(InputModel):
     status: Literal["new", "reviewed", "archived"]
     expected_status: Literal["new", "reviewed", "archived"] | None = None
 
@@ -93,7 +94,7 @@ def submit_anonymous(body: SuggestionIn, request: Request, db: Session = Depends
 
 
 @router.get("", response_model=list[StaffSuggestionOut], dependencies=[Depends(feature_on)])
-def search(status: str | None = None, category: str | None = None, limit: int = 100, offset: int = 0,
+def search(status: DbText | None = None, category: DbText | None = None, limit: int = 100, offset: DbInt = 0,
            trash: bool = False, order: Literal["newest", "oldest"] = "newest",
            p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
@@ -101,14 +102,14 @@ def search(status: str | None = None, category: str | None = None, limit: int = 
                                       trash=trash, order=order))
 
 
-class SearchIn(BaseModel):
+class SearchIn(InputModel):
     query: str = Field(default="", max_length=200)
     status: Literal["new", "reviewed", "archived"] | None = None
     category: Category | None = None
     order: Literal["newest", "oldest"] = "newest"
     trash: bool = False
     limit: int = Field(default=50, ge=1, le=100)
-    offset: int = Field(default=0, ge=0)
+    offset: int = Field(default=0, ge=0, le=2_147_483_647)
 
 
 @router.post("/search", response_model=list[StaffSuggestionOut], dependencies=[Depends(feature_on)])
@@ -126,7 +127,7 @@ def stats(p: Principal = Depends(require(P.SUGGESTION_READ)),
 
 
 @router.put("/{suggestion_id}/status", response_model=SuggestionOut, dependencies=[Depends(feature_on)])
-def set_status(suggestion_id: str, body: StatusIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
+def set_status(suggestion_id: DbText, body: StatusIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
                db: Session = Depends(get_db)):
     return svc.set_status(db, suggestion_id, body.status, expected=body.expected_status, actor=p.user)
 
@@ -169,23 +170,23 @@ def visible_items(db, items):
 
 
 @router.get("/public", response_model=list[SuggestionOut], dependencies=[Depends(feature_on)])
-def public_board(limit: int = 50, offset: int = 0,
+def public_board(limit: int = 50, offset: DbInt = 0,
                  p: Principal = Depends(require(P.SLOT_VIEW)),
                      db: Session = Depends(get_db)):
     return visible_items(db, repo.search(db, None, None, min(max(limit, 1), 100), max(offset, 0), public_only=True))
 
 
-class ReplyIn(BaseModel):
+class ReplyIn(InputModel):
     content: str = Field(min_length=1, max_length=2000)
     audience: Literal["staff", "receipt", "public"] | None = None
 
 
-class PurgeIn(BaseModel):
+class PurgeIn(InputModel):
     confirmation: str
 
 
 
-class EmptyTrashIn(BaseModel):
+class EmptyTrashIn(InputModel):
     confirmation: Literal["영구 삭제"]
     ids: list[str] = Field(max_length=10000)
 
@@ -200,7 +201,7 @@ def empty_trash(body: EmptyTrashIn, p: Principal = Depends(require(P.SUGGESTION_
                 db: Session = Depends(get_db)):
     return management.empty_suggestion_trash(db, p.user, body.ids, body.confirmation)
 
-class DeleteSelectedTrashIn(BaseModel):
+class DeleteSelectedTrashIn(InputModel):
     confirmation: Literal["영구 삭제"]
     ids: list[str] = Field(min_length=1, max_length=10000)
 
@@ -212,30 +213,30 @@ def delete_selected_trash(body: DeleteSelectedTrashIn, p: Principal = Depends(re
 
 
 @router.post("/{sid}/replies", response_model=ReplyOut, status_code=201, dependencies=[Depends(feature_on)])
-def add_reply(sid: str, body: ReplyIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
+def add_reply(sid: DbText, body: ReplyIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
     return management.reply(db, p.user, sid, body.content, body.audience)
 
 
 @router.post("/{sid}/trash", status_code=204, dependencies=[Depends(feature_on)])
-def trash_suggestion(sid: str, p: Principal = Depends(require(P.SUGGESTION_READ)),
+def trash_suggestion(sid: DbText, p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
     management.manage_suggestion(db, p.user, sid, "trash")
 
 
 @router.post("/{sid}/restore", status_code=204, dependencies=[Depends(feature_on)])
-def restore_suggestion(sid: str, p: Principal = Depends(require(P.SUGGESTION_READ)),
+def restore_suggestion(sid: DbText, p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
     management.manage_suggestion(db, p.user, sid, "restore")
 
 
 @router.post("/{sid}/purge", status_code=204, dependencies=[Depends(feature_on)])
-def purge_suggestion(sid: str, body: PurgeIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
+def purge_suggestion(sid: DbText, body: PurgeIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
     management.manage_suggestion(db, p.user, sid, "purge", body.confirmation)
 
 
-class ReceiptIn(BaseModel):
+class ReceiptIn(InputModel):
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 

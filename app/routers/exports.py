@@ -17,6 +17,7 @@ from app.core.permissions import P
 from app.db import get_db
 from app.infra.excel import build_workbook, printable_text, sanitize_cell
 from app.models import Booking, Slot, User
+from app.schemas.inputs import DbInt
 from app.services.booking_service import kst_range
 from app.timeutil import to_kst as as_kst
 
@@ -29,7 +30,7 @@ LABELS = {"expired": "기간 종료·결과 미확인", "booked": "예약 중", 
 
 @router.get("/consultations")
 def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", "print"] = "xlsx",
-                         student_id: int | None = None, include_numbers: bool = False,
+                         student_id: DbInt | None = None, include_numbers: bool = False,
                          include_contacts: bool = False, include_notes: bool = False,
                          p: Principal = Depends(require(P.EXPORT)), db: Session = Depends(get_db)):
     if not p.can(P.BOOKING_MANAGE):

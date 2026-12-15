@@ -24,12 +24,12 @@ class ConfigError(RuntimeError):
 @dataclass
 class Settings:
     env: str = "development"  # development | test | production
-    database_url: str = "sqlite:///./classbridge_dev.db"
-    secret_key: str = "dev-only-insecure-secret"
+    database_url: str = field(default="sqlite:///./classbridge_dev.db", repr=False)
+    secret_key: str = field(default="dev-only-insecure-secret", repr=False)
     base_url: str = "http://localhost:8000"
 
     google_client_id: str = ""
-    google_client_secret: str = ""
+    google_client_secret: str = field(default="", repr=False)
 
     gmail_notifications_enabled: bool = False
     gmail_client_id: str = ""
@@ -69,7 +69,7 @@ class Settings:
     # the app (Render: 1). Entries left of those are client-controlled and ignored.
     trusted_proxy_hops: int = 1
     ai_mode: str = "demo"  # disabled | demo | external
-    ai_api_key: str = ""
+    ai_api_key: str = field(default="", repr=False)
     ai_model: str = "claude-haiku-5-5"
 
     @property

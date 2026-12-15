@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.schemas.inputs import InputModel
+
 Revision = Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
@@ -25,7 +27,7 @@ class SlotOut(BaseModel):
     can_delete: bool = False
 
 
-class SlotCreateIn(BaseModel):
+class SlotCreateIn(InputModel):
     expected_plan_revision: Revision | None = None
     start_date: date
     start_time: time
@@ -45,7 +47,7 @@ class SlotReplaceIn(SlotCreateIn):
     expected_overlap_ids: list[int] = Field(default_factory=list, max_length=300)
 
 
-class SlotUpdateIn(BaseModel):
+class SlotUpdateIn(InputModel):
     expected_revision: Revision | None = None
     capacity: int | None = Field(default=None, ge=1, le=100)
     kind: Literal["individual", "group"] | None = None
@@ -55,14 +57,14 @@ class SlotUpdateIn(BaseModel):
     end_at: datetime | None = None
 
 
-class SlotCancelIn(BaseModel):
+class SlotCancelIn(InputModel):
     expected_revision: Revision | None = None
     expected_booking_ids: list[int] | None = Field(default=None, max_length=100)
     force: bool = False
     reason: str = Field(default="", max_length=500)
 
 
-class BookingCreateIn(BaseModel):
+class BookingCreateIn(InputModel):
     slot_id: int | None = None
     expected_slot_revision: Revision | None = None
     start_at: datetime | None = None
@@ -88,7 +90,7 @@ class BookingCreateIn(BaseModel):
     consultation_mode: Literal["in_person", "online"] = "in_person"
 
 
-class StudentSearchIn(BaseModel):
+class StudentSearchIn(InputModel):
     q: str = Field("", max_length=320)
     offset: int = Field(0, ge=0, le=2_147_483_647)
 
@@ -104,7 +106,7 @@ class StudentChoices(BaseModel):
     has_more: bool
 
 
-class StaffBookingFilters(BaseModel):
+class StaffBookingFilters(InputModel):
     start: date | None = None
     days: int = Field(31, ge=1, le=370)
     status: str | None = Field(None, max_length=40)
@@ -118,25 +120,25 @@ class StaffBookingSearchIn(StaffBookingFilters):
     limit: int = Field(50, ge=1, le=100)
 
 
-class BookingCancelIn(BaseModel):
+class BookingCancelIn(InputModel):
     expected_slot_id: int | None = None
     reason: str = Field(default="", max_length=500)
 
 
-class BookingRescheduleIn(BaseModel):
+class BookingRescheduleIn(InputModel):
     new_slot_id: int
     expected_new_slot_revision: Revision | None = None
     expected_slot_id: int | None = None
     reason: str = Field(default="", max_length=500)
 
 
-class OutcomeIn(BaseModel):
+class OutcomeIn(InputModel):
     outcome: Literal["completed", "no_show"]
     expected_slot_id: int | None = None
     expected_status: str | None = Field(default=None, max_length=20)
 
 
-class NoteIn(BaseModel):
+class NoteIn(InputModel):
     note: str = Field(max_length=10000)
     expected_note_revision: Revision | None = None
 
@@ -211,7 +213,7 @@ class ConsultationNoteOut(BaseModel):
     note: str
 
 
-class NoteSearchIn(BaseModel):
+class NoteSearchIn(InputModel):
     q: str = Field("", max_length=80)
     limit: int = Field(20, ge=1, le=50)
     offset: int = Field(0, ge=0, le=100000)

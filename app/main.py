@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError, OperationalError
 
 from app.config import Settings, load_settings
 from app.core.errors import AppError
@@ -87,9 +87,15 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError):
         # 입력값 원문은 응답·로그에 되돌려주지 않는다 (익명 본문 노출 방지)
-        fields = [".".join(str(x) for x in e.get("loc", [])[1:]) for e in exc.errors()]
-        return JSONResponse({"error": "validation", "message": "입력값을 확인하세요", "fields": fields},
-                            status_code=422)
+        # Nested locations may contain user-supplied dictionary keys. Expose
+        # declared top-level field names only, once per field.
+        fields = []
+        for error in exc.errors():
+            loc = error.get("loc", ())
+            if (len(loc) > 1 and isinstance(loc[1], str) and error["type"] != "extra_forbidden"
+                    and loc[1].isascii() and loc[1].isidentifier() and loc[1] not in fields):
+                fields.append(loc[1])
+        return JSONResponse({"error": "validation", "message": "입력값을 확인하세요", "fields": fields}, status_code=422)
 
     @app.exception_handler(OperationalError)
     async def _db_down(_: Request, exc: OperationalError):
@@ -97,6 +103,14 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
         return JSONResponse({"error": "db_unavailable",
                              "message": "일시적으로 데이터베이스에 연결할 수 없습니다. 잠시 후 다시 시도하세요"},
                             status_code=503)
+
+    @app.exception_handler(DBAPIError)
+    async def _db_error(_: Request, exc: DBAPIError):
+        # PostgreSQL error details can include failing row values even with
+        # SQLAlchemy's hide_parameters enabled. Never log the exception body.
+        log.error("database request failed: %s", type(exc.orig).__name__)
+        return JSONResponse({"error": "database_error", "message": "요청을 처리하지 못했습니다. 다시 시도해 주세요."},
+                            status_code=500)
 
     for r in (auth.router, admin.router, bookings.router, exports.router, surveys.router,
               suggestions.router, support.router, analysis.router, announcement.router, public_surveys.router):
