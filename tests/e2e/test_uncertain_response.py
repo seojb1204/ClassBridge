@@ -160,16 +160,24 @@ def test_booking_is_only_confirmed_with_an_acknowledgement_or_a_fresh_read(serve
     capture(student, "check-booking")
     page.locator(".toast").click()
 
+    cancel_path = f"/api/bookings/{rows[0]['id']}/cancel"
+    cancellations = []
+    page.on("request", lambda r: cancellations.append(r.url)
+            if r.method == "POST" and r.url.endswith(cancel_path) else None)
+
     def cancelled_after_commit(route):
         assert route.fetch().status == 200
         route.fulfill(status=204)
 
-    page.route(f"**/api/bookings/{rows[0]['id']}/cancel", cancelled_after_commit, times=1)
+    page.route("**" + cancel_path, cancelled_after_commit, times=1)
     card.get_by_role("button", name="예약 취소").click()
-    page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
+    with page.expect_response(lambda r: r.url.endswith(cancel_path), timeout=5000) as cancelled:
+        page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
+    assert cancelled.value.status == 204
     expect(page.locator(".card.booking.cancelled")).to_be_visible()
     expect(page.locator(".toast-info")).to_contain_text("예약 내역에서 취소를 확인했습니다")
     assert request(student, "GET", "/api/bookings/mine")[0]["status"] == "cancelled"
+    assert cancellations == [base + cancel_path]
     student.close()
     staff.close()
 

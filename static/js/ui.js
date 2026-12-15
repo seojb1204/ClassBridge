@@ -90,7 +90,10 @@ export function modal(title, body, actions, { closeOnBack = true, beforeClose = 
       window.removeEventListener("popstate", handleBack);
       root.replaceChildren();
       if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
-      resolve(value);
+      // A confirmed action can immediately issue a request. Let the browser
+      // finish traversing the dialog history entry before starting that work.
+      if (closing && historyKey) setTimeout(() => resolve(value), 0);
+      else resolve(value);
     };
     const close = (value) => {
       if (closed || closing) return;
