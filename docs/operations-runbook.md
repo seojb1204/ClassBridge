@@ -1,5 +1,7 @@
 # ClassBridge 스테이징 운영·유지보수 절차
 
+> 과거 Render 환경의 기록이다. 2026년 12월 인수인계 이후 이 절차의 대상과 주소를 현재값으로 사용하지 않는다. [통합 검증 시 주의사항](../QUALITY_REVIEW.md)을 참조한다.
+
 > 대상: Render classbridge-staging + Neon ClassBridge/staging + GitHub seojb1204/ClassBridge.
 > 운영 테스트는 가상 데이터 한정. **실제 학생에게 배포하거나 데이터를 수집하기 전에는 정책·보안 승인이 필요**하다.
 > 작성 시점: 2026-11-03. 실행한 작업과 아직 검증되지 않은 항목을 구분한다.

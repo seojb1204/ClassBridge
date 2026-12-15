@@ -1,18 +1,23 @@
 # 데이터베이스
 
-마이그레이션: Alembic (`migrations/versions/0001_initial_schema.py`). 모델과 마이그레이션 결과가 일치하는지는 SQLite·PostgreSQL 각각에서 `compare_metadata == []`로 테스트한다. 업그레이드와 다운그레이드도 함께 검증한다.
+[Alembic 이전 이력](../migrations/versions)은 `0001`부터 `0016`까지다. SQLite와 PostgreSQL에서 모델과 이전 결과를 대조한다. 일부 역방향 이전은 자료가 없는 경우에만 허용된다.
 
 ```
-users ─┬─< auth_sessions            (세션: 토큰 해시만 저장, 사용자 삭제 시 CASCADE)
+users ─┬─< auth_sessions ─< push_subscriptions (로그인 토큰은 해시로 저장, 세션별 기기)
        ├─< slots (created_by)
        ├─< bookings (student_id, created_by_id) >─ slots
        │      └─< booking_events     (예약 변경 이력)
-       ├─< blackouts (created_by)
+       ├─< blackouts (이전 자료 보존용)
+       ├─< lectures (강의)
+       ├─< support_tickets ─< support_messages
+       ├─< inbox_notifications, staff_reminders
        ├─< surveys (created_by) ─< survey_questions
        │      ├─< survey_participations (survey_id, user_id)   ← 참여 사실만, 시각 없음
+       │      ├─< survey_guest_participations (브라우저별 참여 확인)
        │      └─< survey_responses (UUID) ─< survey_answers (UUID)   ← user_id·시각 없음
        └─< audit_logs (actor_id)
-suggestions (UUID, category, content, submitted_on DATE, status)   ← 사용자와 무관
+suggestions ─< suggestion_replies (작성자 계정과 연결하지 않음)
+notification_outbox (외부 알림)
 app_settings (key, JSON value)
 ```
 
@@ -29,7 +34,7 @@ app_settings (key, JSON value)
 
 ## 시간
 
-모든 시각은 UTC `timestamptz`로 저장한다(`UTCDateTime` 타입이 naive datetime 저장을 거부). 입력과 표시는 Asia/Seoul 기준이다. 상담 불가일과 건의 제출일은 한국 날짜(`DATE`)로 저장한다.
+상담 시각은 UTC로 저장하고 입력과 표시는 Asia/Seoul 기준으로 한다. 건의 제출일은 한국 날짜(`DATE`)만 저장한다. `blackouts`는 이전 자료 보존용이며 현재 예약 가능 여부에 사용하지 않는다. 반복 등록의 제외 날짜는 새 일정 생성에만 적용한다.
 
 ## 후속 마이그레이션 및 운영 주의
 
@@ -38,11 +43,17 @@ app_settings (key, JSON value)
 - `0004`를 다운그레이드하면 새로 추가한 데이터가 삭제된다. 운영 DB에서 사전 승인 및 백업 검증 없이 수행하면 안 된다.
 - 학번은 학생이 입력한 값이므로 **학교에서 검증한 신원 정보가 아니다.**
 - 과목명·학기명은 설문 분류용 레이블이며 실제 수강 자격 검증을 제공하지 않는다.
+- `0005`부터 `0015`까지 건의·문의·설문 공개 방식, 알림, 결과 미확인, 강의, 학생 변경 내역과 확인 링크, 계정 미연결 예약을 순차적으로 추가했다.
+- [0016](../migrations/versions/0016_suggestion_reply_audience.py)은 `suggestion_replies.audience`를 추가한다. 과거 값은 NULL로 남긴다. 비공개 건의의 확인 링크에는 `receipt`로 지정한 답변만 표시한다. 비공개 글의 메모나 답변이 있는 상태에서는 수신 범위를 잃는 역방향 이전을 차단한다. [이전 자료 처리와 적용 조건](anonymity.md)을 참고한다.
 
 ## 새 마이그레이션 만들기
 
+임시 개발 DB에만 연결한다. 이전용 환경변수 `DATABASE_URL_DIRECT`가 다른 DB를 가리키지 않도록 같은 연결을 명시한다.
+
 ```bash
-DATABASE_URL=postgresql+psycopg://... alembic revision --autogenerate -m "설명"
+export DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5433/classbridge_dev
+export DATABASE_URL_DIRECT="$DATABASE_URL"
+alembic revision --autogenerate -m "설명"
 # 생성된 파일을 사람이 검토 (특히 drop/alter) → 테스트 → 커밋
 alembic upgrade head
 ```

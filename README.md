@@ -2,8 +2,9 @@
 
 교수자 1명, 최고 관리자 1명, 다수 학생을 위한 **상담 예약 · 강의 설문 · 익명 건의함** 통합 웹서비스.
 
-- **스테이징**: https://classbridge-staging.onrender.com (허용된 테스트 계정만 로그인 가능 · [로그인 없는 익명 건의 화면](https://classbridge-staging.onrender.com/static/suggest.html)은 누구나 열람 가능)
-- **개발 브랜치**: `staging` (작업 브랜치 → PR → `staging` → Render 수동 배포)
+개발 기준 브랜치는 `staging`입니다. 별도 브랜치에서 검증하고 PR로 검토합니다. 2026년 12월 인수인계상 이전 Render 환경은 중지됐습니다. 병합과 실제 배포는 별개이며 현재 접속 정보와 승인 범위는 운영 인수인계에서 확인합니다.
+
+최근 개선 내용, 가상 데이터 검증 결과와 통합 시 주의사항은 [품질 검토 보고서](QUALITY_REVIEW.md)를 참고하세요.
 
 | 학생 · 모바일 상담 예약 | 교수자 · PC 주간 시간표 |
 |---|---|
@@ -17,8 +18,8 @@
 
 | 역할 | 할 수 있는 일 |
 |---|---|
-| 학생 | 주간 시간표에서 상담 예약 · 취소 없이 시간 변경 · 내 달력(.ics) 추가 · 설문 응답 · 익명 건의 (비로그인은 비공개만) |
-| 교수자 | 상담 시간·강의 등록(한 문장 입력 지원) · 학생 대신 예약 · 상담 결과·비공개 기록 · 통계 · 알림(앱·Gmail·Android 푸시) · 설문 작성·결과 |
+| 학생 | 예약 공지 · 신청 가능한 시간 확인(모바일 기본 목록형) · 신청·변경·취소 · 내 달력(.ics) 추가 · 설문 응답 · 익명 건의와 확인 링크 |
+| 교수자 | 상담·강의 등록과 반복 날짜 제외 · 대리 예약 · 예약 검색과 조정 · 공지 관리 · 상담 결과·비공개 기록 · 통계·다운로드 · 알림 · 설문 관리 · 건의 답변과 내부 메모 |
 | 관리자 | 계정·역할 관리(검색·필터) · 운영 설정 · 관리 작업 이력 · 개발자 문의함 |
 
 ## 기술 스택과 설계 요점
@@ -34,13 +35,16 @@
 
 ## 빠른 실행 (개발)
 
+Python 3.12와 개발용 새 디렉터리에서 실행합니다. 로컬 SQLite로 연결하고 실제 계정·비밀값과 알림 설정은 사용하지 마세요. `DATABASE_URL_DIRECT`가 있으면 마이그레이션에서 우선하므로 두 DB 주소를 함께 확인합니다.
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
-cp .env.example .env          # 필요 시 수정
-set -a && source .env && set +a
+set -a && source .env.example && set +a
+export DATABASE_URL_DIRECT="$DATABASE_URL"
+export GMAIL_NOTIFICATIONS_ENABLED=false PUSH_ENABLED=false AI_MODE=demo
 alembic upgrade head
-python scripts/seed_demo.py   # 가상 데이터 (선택)
+python scripts/seed_demo.py   # 비어 있는 개발 DB에 가상 자료를 한 번만 생성 (선택)
 uvicorn app.main:create_app --factory --reload
 ```
 
@@ -50,11 +54,14 @@ http://localhost:8000 에서 개발용 로그인을 사용합니다.
 
 ## 테스트
 
+PostgreSQL 검사는 **전용 임시 로컬 클러스터**에서만 실행합니다. `classbridge_test`의 `public` 스키마를 삭제·재생성하고 테스트용 역할을 만들 수 있습니다. 다른 작업과 공유하거나 운영 DB를 포워딩한 환경에서는 실행하지 마세요.
+
 ```bash
-pytest                                   # 단위 + 통합 (SQLite)
-TEST_PG_URL=postgresql+psycopg://user@host:5432/db pytest tests/postgres   # 실제 PostgreSQL 동시성·마이그레이션
+python -m pytest tests/unit tests/integration tests/test_*.py   # SQLite 등
+TEST_PG_URL=postgresql+psycopg://postgres@127.0.0.1:5433/classbridge_test python -m pytest tests/postgres
 python -m playwright install chromium && RUN_E2E=1 pytest tests/e2e        # 브라우저 E2E (PC·모바일)
-ruff check app tests migrations scripts
+for check in scripts/test*.mjs; do node "$check" || exit 1; done
+ruff check app tests migrations scripts   # Ruff 별도 설치
 ```
 
 ## 문서
@@ -66,9 +73,9 @@ ruff check app tests migrations scripts
 | [database.md](docs/database.md) | 스키마, 제약, 마이그레이션, DB 계정 권한 |
 | [api.md](docs/api.md) | API 명세 (코드에서 자동 생성, `scripts/gen_api_doc.py`) |
 | [anonymity.md](docs/anonymity.md) | 익명성 설계, 건의 남용 방지와 **남은 한계** |
-| [deployment.md](docs/deployment.md) | Render·Neon·Google OAuth 배포, 백업·롤백·장애 대응 |
-| [operations-runbook.md](docs/operations-runbook.md) | 운영 절차 |
-| [test-report.md](docs/test-report.md) | 테스트 보고서, 검증된/검증 안 된 항목 구분 |
+| [deployment.md](docs/deployment.md) | 이전 Render 구성의 배포·복구 기록 |
+| [operations-runbook.md](docs/operations-runbook.md) | 이전 스테이징의 유지보수 기록 |
+| [test-report.md](docs/test-report.md) | 이전 버전 테스트 보고서 |
 | [pre-launch-checklist.md](docs/pre-launch-checklist.md) | 공개 배포 전 사용자 작업 목록 |
 | [releases/](docs/releases/) | 날짜별 변경 기록(릴리스 메모) |
 
