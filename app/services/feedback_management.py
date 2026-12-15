@@ -10,6 +10,7 @@ from app.models.suggestion import Suggestion, SuggestionReply
 from app.repositories import audit as audit_repo
 from app.repositories import surveys as survey_repo
 from app.services.suggestion_service import clean_content
+from app.services.survey_service import check_revision
 from app.timeutil import kst_date
 
 
@@ -89,10 +90,16 @@ def reply(db, actor, sid, content, audience=None):
     return result
 
 
-def manage_survey(db, actor, sid, action, confirmation="", expected_count=None):
+def manage_survey(db, actor, sid, action, confirmation="", expected_count=None, *,
+                  expected_revision=None, expected_updated_at=None):
     item = survey_repo.get(db, sid, lock=True, include_deleted=True)
     if item is None or (item.deleted_at is not None) != (action in ("restore", "purge")):
         raise NotFound("설문을 찾을 수 없습니다")
+    check_revision(item, expected_revision)
+    if expected_updated_at is not None and item.updated_at != expected_updated_at:
+        raise Conflict("다른 화면에서 설문이 변경되었습니다. 최신 내용을 확인해 주세요.", code="stale_survey")
+    if expected_count is not None and expected_count != survey_repo.response_count(db, sid):
+        raise Conflict("설문 응답 수가 변경되었습니다. 다시 확인해 주세요")
     if action == "trash":
         if item.status == "published":
             item.status = "closed"
@@ -100,8 +107,7 @@ def manage_survey(db, actor, sid, action, confirmation="", expected_count=None):
     elif action == "restore":
         item.deleted_at = None
     elif action == "purge":
-        count = survey_repo.response_count(db, sid)
-        if confirmation != "영구 삭제" or expected_count != count:
+        if confirmation != "영구 삭제" or expected_count is None:
             raise Conflict("삭제할 응답 수를 다시 확인해 주세요")
         ids = select(Response.id).where(Response.survey_id == sid)
         db.execute(delete(Answer).where(Answer.response_id.in_(ids)))

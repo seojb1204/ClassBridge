@@ -69,8 +69,8 @@ def is_open(s: Survey, now: datetime) -> bool:
             and (s.closes_at is None or s.closes_at > now))
 
 
-def _get(db: Session, survey_id: int, lock: bool = False) -> Survey:
-    s = repo.get(db, survey_id, lock=lock)
+def _get(db: Session, survey_id: int, lock: bool = False, *, submitting: bool = False) -> Survey:
+    s = repo.get(db, survey_id, lock=lock, submitting=submitting)
     if s is None:
         raise NotFound("설문을 찾을 수 없습니다")
     return s
@@ -108,14 +108,20 @@ def _check_window(opens_at, closes_at):
         raise BadRequest("종료일은 시작일보다 늦어야 합니다")
 
 
+def check_revision(s: Survey, expected: str | None) -> None:
+    if expected is not None and s.revision != expected:
+        raise Conflict("다른 화면에서 설문이 변경되었습니다. 최신 내용을 확인해 주세요.", code="stale_survey")
+
+
 def update(db: Session, actor: User, survey_id: int, *, title: str | None = None,
            description: str | None = None, questions: list[QuestionInput] | None = None,
            opens_at: datetime | None = None, closes_at: datetime | None = None,
            min_results: int | None = None, course_name: str | None = None,
            semester: str | None = None, fields_set: set[str] | None = None,
-           access_mode: str | None = None) -> Survey:
+           access_mode: str | None = None, expected_revision: str | None = None) -> Survey:
     fields_set = fields_set or set()
     s = _get(db, survey_id, lock=True)
+    check_revision(s, expected_revision)
     if s.status != "draft":
         locked = {"questions", "opens_at", "min_results", "course_name", "semester", "access_mode"} & fields_set
         if locked:
@@ -149,15 +155,20 @@ def update(db: Session, actor: User, survey_id: int, *, title: str | None = None
     _check_window(s.opens_at, s.closes_at)
     if questions is not None:
         repo.replace_questions(s, _build_questions(validate_questions(questions)))
+        # Changing children alone does not trigger Survey.updated_at.onupdate.
+        s.updated_at = utcnow()
     audit_repo.add(db, actor.id, "survey.update", "survey", s.id, {"fields": sorted(fields_set)})
+    # Return our own committed snapshot. A refresh after unlocking could pick
+    # up a colleague's next draft and hand their revision to our publish step.
     db.commit()
-    db.refresh(s)
     return s
 
 
-def publish(db: Session, actor: User, survey_id: int, now: datetime | None = None) -> Survey:
-    now = now or utcnow()
+def publish(db: Session, actor: User, survey_id: int, now: datetime | None = None, *,
+            expected_revision: str | None = None) -> Survey:
     s = _get(db, survey_id, lock=True)
+    check_revision(s, expected_revision)
+    now = now or utcnow()
     if s.status != "draft":
         raise Conflict("초안 상태의 설문만 게시할 수 있습니다")
     if not s.questions:
@@ -173,8 +184,9 @@ def publish(db: Session, actor: User, survey_id: int, now: datetime | None = Non
     return s
 
 
-def close(db: Session, actor: User, survey_id: int) -> Survey:
+def close(db: Session, actor: User, survey_id: int, *, expected_revision: str | None = None) -> Survey:
     s = _get(db, survey_id, lock=True)
+    check_revision(s, expected_revision)
     if s.status != "published":
         raise Conflict("게시 중인 설문만 종료할 수 있습니다")
     s.status = "closed"
@@ -260,8 +272,8 @@ def _validate_answer(q: Question, value: object) -> object | None:
 def submit(db: Session, student: User | None, survey_id: int, answers: dict[str, object],
            now: datetime | None = None, *, browser_hash: str | None = None) -> None:
     """참여 기록과 응답을 한 트랜잭션에 넣되, 둘 사이에 어떤 연결 값도 저장하지 않는다."""
+    s = _get(db, survey_id, submitting=True)
     now = now or utcnow()
-    s = _get(db, survey_id, lock=True)
     if (s.access_mode == "anonymous") != (browser_hash is not None):
         raise NotFound("설문 참여 경로가 올바르지 않습니다")
     if not is_open(s, now):
@@ -300,10 +312,13 @@ def results(db: Session, survey_id: int, rng: random.Random | None = None) -> di
         # 소수 응답은 개인 식별 위험 → 집계·원문 모두 숨김
         return {**base, "hidden": True, "questions": []}
     rng = rng or random.SystemRandom()
-    answers = repo.answers_for(db, s.id)
     by_q: dict[int, list] = {}
-    for a in answers:
+    for a in repo.answers_for(db, s.id):
         by_q.setdefault(a.question_id, []).append(a.value)
+    return {**base, "hidden": False, "questions": _summarize(s, by_q, rng)}
+
+
+def _summarize(s: Survey, by_q: dict[int, list], rng) -> list[dict]:
     out = []
     for q in s.questions:
         vals = by_q.get(q.id, [])
@@ -324,7 +339,7 @@ def results(db: Session, survey_id: int, rng: random.Random | None = None) -> di
             rng.shuffle(texts)  # 저장 순서와 무관하게 섞어서 보여준다
             item["texts"] = texts
         out.append(item)
-    return {**base, "hidden": False, "questions": out}
+    return out
 
 
 def export_rows(db: Session, survey_id: int, rng: random.Random | None = None):
@@ -334,8 +349,12 @@ def export_rows(db: Session, survey_id: int, rng: random.Random | None = None):
         raise Conflict(f"응답이 {s.min_results}건 이상일 때 내보낼 수 있습니다", code="below_threshold")
     rng = rng or random.SystemRandom()
     rows: dict[str, dict[int, object]] = {}
-    for a in repo.answers_for(db, s.id):
-        rows.setdefault(a.response_id, {})[a.question_id] = a.value
+    by_q: dict[int, list] = {}
+    for response_id, question_id, value in repo.export_answers(db, s.id):
+        answers = rows.setdefault(response_id, {})
+        if question_id is not None:
+            answers[question_id] = value
+            by_q.setdefault(question_id, []).append(value)
     header = [q.title for q in s.questions]
     data = []
     for answers in rows.values():
@@ -346,7 +365,7 @@ def export_rows(db: Session, survey_id: int, rng: random.Random | None = None):
         data.append(row)
     rng.shuffle(data)
     summary = []
-    for q in results(db, survey_id, rng)["questions"]:
+    for q in _summarize(s, by_q, rng):
         for c in q.get("counts", []):
             summary.append([q["title"], c["option"], c["count"]])
         if q.get("average") is not None:

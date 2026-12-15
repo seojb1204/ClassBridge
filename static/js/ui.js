@@ -29,12 +29,21 @@ export function toast(message, kind = "info") {
   t.setAttribute("aria-label", `${message} · 알림 닫기`);
   t.style.cursor = "pointer";
   let timer;
-  const dismiss = () => { clearTimeout(timer); t.remove(); };
+  const dismiss = () => {
+    clearTimeout(timer);
+    document.removeEventListener("pointerdown", dismiss);
+    document.removeEventListener("keydown", dismiss);
+    t.remove();
+  };
   t.addEventListener("click", dismiss);
   t.addEventListener("keydown", event => {
     if (["Enter", " ", "Escape"].includes(event.key)) { event.preventDefault(); dismiss(); }
   });
   box.append(t);
+  if (kind === "success") {
+    document.addEventListener("pointerdown", dismiss, { once: true });
+    document.addEventListener("keydown", dismiss, { once: true });
+  }
   timer = setTimeout(dismiss, kind === "error" ? 6000 : 3500);
 }
 

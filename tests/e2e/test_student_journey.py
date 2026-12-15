@@ -6,12 +6,18 @@ from playwright.sync_api import expect
 
 from tests.conftest import future_day
 from tests.e2e.quality_helpers import capture, request
-from tests.e2e.test_e2e import PC, Session, browser, server  # noqa: F401
+from tests.e2e.test_e2e import PC, Session, browser, local_web_server  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
+def server(tmp_path_factory):
+    # If a checkout fails mid-way the next screen size still starts with free seats.
+    yield from local_web_server(tmp_path_factory)
+
+
+@pytest.fixture
 def journey_slots(server, browser):  # noqa: F811
     base, _ = server
     prof = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
@@ -53,7 +59,7 @@ def test_first_time_booking_to_cancel(server, browser, journey_slots, width, hei
     expect(card).to_contain_text("졸업 작품 주제를")
     expect(card.locator(".booking-deadline")).to_contain_text("09:30")
     bid = card.get_attribute("data-booking-id")
-    p.locator(".toast").first.click()
+    expect(p.locator(".toast-success")).to_have_count(0)
     capture(s, "student-mine")
     card.get_by_role("link", name="취소 없이 시간 변경").click()
     p.locator(f'.slot.open[data-slot-id="{later}"]').click()

@@ -8,7 +8,9 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
+import hashlib
+import json
+from datetime import datetime, timezone
 
 from sqlalchemy import JSON, Boolean, CheckConstraint, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -47,6 +49,18 @@ class Survey(Base):
     questions: Mapped[list["Question"]] = relationship(
         order_by="Question.position", cascade="all, delete-orphan", lazy="selectin"
     )
+
+    @property
+    def revision(self) -> str:
+        """Only editor metadata and questions, never response or participation data."""
+        fields = [
+            self.id, self.status, self.access_mode, self.title, self.description, self.course_name,
+            self.semester, self.min_results,
+            *[stamp.astimezone(timezone.utc).isoformat() if stamp else None
+              for stamp in (self.opens_at, self.closes_at, self.updated_at)],
+            [[q.position, q.qtype, q.required, q.title, q.options] for q in self.questions],
+        ]
+        return hashlib.sha256(json.dumps(fields, separators=(",", ":")).encode()).hexdigest()
 
 
 class Question(Base):

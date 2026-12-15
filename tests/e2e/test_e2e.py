@@ -403,6 +403,10 @@ def test_pwa_standalone_staff_home(server, browser):
 
 @pytest.fixture(scope="module")
 def server(tmp_path_factory):
+    yield from local_web_server(tmp_path_factory)
+
+
+def local_web_server(tmp_path_factory):
     db = tmp_path_factory.mktemp("e2e") / "e2e.db"
     port = _free_port()
     base = f"http://127.0.0.1:{port}"

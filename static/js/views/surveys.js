@@ -25,14 +25,14 @@ async function staffList(root) {
     if (managing) return;
     managing = true;
     try {
-      let body = {};
+      const body = { expected_updated_at: s.updated_at, response_count: s.response_count };
       if (action === "purge") {
         const confirmed = await modal("설문을 영구 삭제할까요?",
           h("p", {}, `‘${s.title}’의 문항, 답변 ${s.response_count}건, 참여 기록을 모두 삭제합니다. 복원할 수 없습니다.`), [
             { label: "아니오", value: false }, { label: "예, 영구 삭제", value: true, danger: true },
           ]);
         if (confirmed !== true) return;
-        body = { confirmation: "영구 삭제", response_count: s.response_count };
+        body.confirmation = "영구 삭제";
       } else if (!(await confirmAction(action === "trash" ? "설문 휴지통 이동" : "설문 복원",
         action === "trash" ? `‘${s.title}’과 답변 ${s.response_count}건을 휴지통으로 옮기고 응답 접수를 중단합니다. 복원해도 자동으로 다시 공개되지 않습니다. 필요한 결과 파일은 먼저 내려받으세요.` : "설문을 복원합니다. 종료된 설문은 다시 게시되지 않습니다.", "확인", action === "trash"))) return;
       root.querySelectorAll("button").forEach(button => { button.disabled = true; });
@@ -78,7 +78,7 @@ async function studentList(root) {
     s.access_mode === "anonymous" ? h("span", {class: "muted"}, "익명 설문") : null,
     s.description && s.description.trim() !== (s.course_name || '').trim()
       ? h("span", {class: "survey-summary"}, s.description.length > 80 ? `${s.description.slice(0, 80)}…` : s.description) : null,
-    h("span", {class: "muted"}, scheduled(s) ? "아직 응답 시작 전입니다" : !s.is_open ? (s.closes_at ? `마감 · 설정된 종료 시각 ${fmtDateTime(s.closes_at)}` : "응답 접수가 종료되었습니다")
+    h("span", {class: "muted"}, scheduled(s) ? (s.opens_at ? `시작 ${fmtDateTime(s.opens_at)}` : "아직 응답 시작 전입니다") : !s.is_open ? (s.closes_at ? `마감 · 설정된 종료 시각 ${fmtDateTime(s.closes_at)}` : "응답 접수가 종료되었습니다")
       : s.closes_at ? `마감 ${fmtDateTime(s.closes_at)}` : "마감일 미정 · 교수자가 직접 마감합니다"),
     s.is_open && !s.participated ? h("a", {class: "btn small primary", href: s.access_mode === "anonymous" ? `#/surveys/public/${s.public_token}` : `#/surveys/take/${s.id}`},
       s.access_mode === "anonymous" ? "익명 설문 열기" : "응답하기") : null);

@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import qrcode
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response as HttpResponse
-from pydantic import BaseModel
 from qrcode.image.svg import SvgPathFillImage
 from sqlalchemy.orm import Session
 
@@ -20,14 +19,19 @@ from app.repositories import surveys as repo
 from app.schemas.surveys import (
     SubmitIn,
     SurveyCreateIn,
+    SurveyEditorOut,
     SurveyOut,
+    SurveyPurgeIn,
+    SurveyRevisionIn,
     SurveyStaffListOut,
     SurveyStudentListOut,
     SurveyStudentOut,
+    SurveyTrashIn,
     SurveyUpdateIn,
 )
 from app.services import feedback_management as management
 from app.services import survey_service as svc
+from app.services.settings_service import get_settings
 from app.services.survey_service import QuestionInput
 
 router = APIRouter(prefix="/api/surveys", tags=["surveys"])
@@ -74,13 +78,18 @@ def staff_list(trash: bool = False, p: Principal = Depends(require(P.SURVEY_MANA
                      db: Session = Depends(get_db)):
     counts = repo.response_counts(db)
     return [SurveyStaffListOut(id=s.id, title=s.title, access_mode=s.access_mode, public_token=s.public_token,
-                               course_name=s.course_name,
+                               course_name=s.course_name, updated_at=s.updated_at,
                                semester=s.semester, status=s.status, opens_at=s.opens_at,
                                closes_at=s.closes_at, response_count=counts.get(s.id, 0),
                                min_results=s.min_results) for s in repo.list_all(db, trash=trash)]
 
 
-@router.post("", response_model=SurveyOut, status_code=201, dependencies=[Depends(feature_on)])
+@router.get("/defaults", dependencies=[Depends(feature_on)])
+def survey_defaults(p: Principal = Depends(require(P.SURVEY_MANAGE)), db: Session = Depends(get_db)):
+    return {"min_results": get_settings(db)["survey_min_results"]}
+
+
+@router.post("", response_model=SurveyEditorOut, status_code=201, dependencies=[Depends(feature_on)])
 def create(body: SurveyCreateIn, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
     return svc.create(db, p.user, body.title, body.description, _q(body.questions),
@@ -88,36 +97,36 @@ def create(body: SurveyCreateIn, p: Principal = Depends(require(P.SURVEY_MANAGE)
                       course_name=body.course_name, semester=body.semester, access_mode=body.access_mode)
 
 
-@router.get("/{survey_id}", response_model=SurveyOut, dependencies=[Depends(feature_on)])
+@router.get("/{survey_id}", response_model=SurveyEditorOut, dependencies=[Depends(feature_on)])
 def get_one(survey_id: int, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
     return svc.get(db, survey_id)
 
 
-@router.patch("/{survey_id}", response_model=SurveyOut, dependencies=[Depends(feature_on)])
+@router.patch("/{survey_id}", response_model=SurveyEditorOut, dependencies=[Depends(feature_on)])
 def update(survey_id: int, body: SurveyUpdateIn, p: Principal = Depends(require(P.SURVEY_MANAGE)),
            db: Session = Depends(get_db)):
-    fs = body.model_fields_set
+    fs = body.model_fields_set - {"expected_revision"}
     return svc.update(db, p.user, survey_id, title=body.title, description=body.description,
                       questions=_q(body.questions) if body.questions is not None else None,
                       opens_at=body.opens_at, closes_at=body.closes_at, min_results=body.min_results,
                       course_name=body.course_name, semester=body.semester, fields_set=set(fs),
-                      access_mode=body.access_mode)
+                      access_mode=body.access_mode, expected_revision=body.expected_revision)
 
 
-@router.post("/{survey_id}/publish", response_model=SurveyOut, dependencies=[Depends(feature_on)])
-def publish(survey_id: int, p: Principal = Depends(require(P.SURVEY_MANAGE)),
+@router.post("/{survey_id}/publish", response_model=SurveyEditorOut, dependencies=[Depends(feature_on)])
+def publish(survey_id: int, body: SurveyRevisionIn | None = None, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
-    return svc.publish(db, p.user, survey_id)
+    return svc.publish(db, p.user, survey_id, expected_revision=body.expected_revision if body else None)
 
 
-@router.post("/{survey_id}/close", response_model=SurveyOut, dependencies=[Depends(feature_on)])
-def close(survey_id: int, p: Principal = Depends(require(P.SURVEY_MANAGE)),
+@router.post("/{survey_id}/close", response_model=SurveyEditorOut, dependencies=[Depends(feature_on)])
+def close(survey_id: int, body: SurveyRevisionIn | None = None, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
-    return svc.close(db, p.user, survey_id)
+    return svc.close(db, p.user, survey_id, expected_revision=body.expected_revision if body else None)
 
 
-@router.post("/{survey_id}/duplicate", response_model=SurveyOut, status_code=201,
+@router.post("/{survey_id}/duplicate", response_model=SurveyEditorOut, status_code=201,
              dependencies=[Depends(feature_on)])
 def duplicate(survey_id: int, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
@@ -153,7 +162,7 @@ def student_list(p: Principal = Depends(require(P.SURVEY_RESPOND)),
     return [SurveyStudentListOut(id=s.id, title=s.title, description=s.description,
                                  access_mode=s.access_mode, public_token=s.public_token,
                                  course_name=s.course_name, semester=s.semester, status=s.status,
-                                 closes_at=s.closes_at, is_open=opened, participated=done)
+                                 opens_at=s.opens_at, closes_at=s.closes_at, is_open=opened, participated=done)
             for s, done, opened in svc.list_for_student(db, p.user)]
 
 
@@ -172,24 +181,27 @@ def submit(survey_id: int, body: SubmitIn, p: Principal = Depends(require(P.SURV
     return {"ok": True, "message": "응답이 익명으로 제출되었습니다"}
 
 
-class SurveyPurgeIn(BaseModel):
-    confirmation: str
-    response_count: int
+def _manage(db, p, sid, action, body: SurveyTrashIn | None):
+    body = body or SurveyTrashIn()
+    management.manage_survey(db, p.user, sid, action,
+                             confirmation=body.confirmation if isinstance(body, SurveyPurgeIn) else "",
+                             expected_count=body.response_count, expected_revision=body.expected_revision,
+                             expected_updated_at=body.expected_updated_at)
 
 
 @router.post("/{sid}/trash", status_code=204, dependencies=[Depends(feature_on)])
-def trash_survey(sid: int, p: Principal = Depends(require(P.SURVEY_MANAGE)),
+def trash_survey(sid: int, body: SurveyTrashIn | None = None, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
-    management.manage_survey(db, p.user, sid, "trash")
+    _manage(db, p, sid, "trash", body)
 
 
 @router.post("/{sid}/restore", status_code=204, dependencies=[Depends(feature_on)])
-def restore_survey(sid: int, p: Principal = Depends(require(P.SURVEY_MANAGE)),
+def restore_survey(sid: int, body: SurveyTrashIn | None = None, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
-    management.manage_survey(db, p.user, sid, "restore")
+    _manage(db, p, sid, "restore", body)
 
 
 @router.post("/{sid}/purge", status_code=204, dependencies=[Depends(feature_on)])
 def purge_survey(sid: int, body: SurveyPurgeIn, p: Principal = Depends(require(P.SURVEY_MANAGE)),
                      db: Session = Depends(get_db)):
-    management.manage_survey(db, p.user, sid, "purge", body.confirmation, body.response_count)
+    _manage(db, p, sid, "purge", body)

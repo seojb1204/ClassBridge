@@ -11,18 +11,22 @@ const TYPES = [["long", "직접 입력 (소감형)"], ["scale5", "5점 척도"],
 const LEGACY_TYPES = {short: "기존 단답형", multi: "기존 복수 선택", dropdown: "기존 드롭다운"};
 const CHOICE = new Set(["single", "multi", "dropdown"]);
 
-export async function render(root, { id }) {
+export async function render(root, { id }, updated = null) {
   const s = id === "new" ? { id: null, title: "", description: "", course_name: "", semester: "",
-    status: "draft", questions: [], min_results: 5, access_mode: "login",
-    opens_at: null, closes_at: null } : await get(`/api/surveys/${id}`);
+    status: "draft", questions: [], min_results: (await get("/api/surveys/defaults")).min_results, access_mode: "login",
+    opens_at: null, closes_at: null } : updated || await get(`/api/surveys/${id}`);
+  if (!root.isConnected) return;
   const model = structuredClone(s);
   const locked = s.status !== "draft";
+  const conflict = h("div", { class: "survey-conflict" });
+  const removed = [];
   const access = select([["login", "로그인 필요 (Google 계정당 1회)"], ["anonymous", "익명 참여 (로그인 없음)"]], model.access_mode);
   access.disabled = locked;
   let preview = false;
 
-  const title = h("input", { type: "text", class: "title-input", maxlength: 200, placeholder: "설문 제목", value: model.title });
-  const desc = h("textarea", { rows: 2, maxlength: 5000, placeholder: "설명 (선택)" });
+  const title = h("input", { type: "text", class: "title-input", maxlength: 200, placeholder: "설문 제목",
+    "aria-label": "설문 제목", required: true, value: model.title });
+  const desc = h("textarea", { rows: 2, maxlength: 5000, placeholder: "설명 (선택)", "aria-label": "설문 설명" });
   desc.value = model.description;
   const course = h("input", { type: "text", maxlength: 120, value: model.course_name || "", disabled: locked,
     placeholder: "교과목 (예: 항공서비스 실무)" });
@@ -30,13 +34,26 @@ export async function render(root, { id }) {
     placeholder: "학기 (예: 2026-2)" });
   const opens = h("input", { type: "datetime-local", value: isoToKstInput(model.opens_at), disabled: locked });
   const closes = h("input", { type: "datetime-local", value: isoToKstInput(model.closes_at), disabled: s.status === "closed" });
-  const minRes = h("input", { type: "number", min: 1, max: 50, value: model.min_results, disabled: locked });
+  const minRes = h("input", { type: "number", min: 1, max: 50, required: true, value: model.min_results, disabled: locked });
   const qBox = h("div", { class: "questions" });
   const body = h("div", {});
 
   function drawQuestions() {
-    qBox.replaceChildren(...model.questions.map((q, i) => questionCard(q, i)));
-    if (!locked) qBox.append(h("button", { class: "btn add-q", onclick: () => {
+    const cards = model.questions.map((q, i) => questionCard(q, i));
+    if (removed.length) {
+      const { question, index } = removed.at(-1);
+      const restore = h("button", { class: "btn", disabled: cards.length >= 50, onclick: () => {
+        removed.pop();
+        const at = Math.min(index, model.questions.length);
+        model.questions.splice(at, 0, question);
+        drawQuestions();
+        qBox.querySelectorAll(".q-title")[at]?.focus();
+      } }, "삭제 되돌리기");
+      cards.splice(index, 0, h("div", { class: "notice question-undo" },
+        h("span", { role: "status" }, `${index + 1}번 문항을 삭제했습니다. 저장 전까지 되돌릴 수 있습니다.`), restore));
+    }
+    qBox.replaceChildren(...cards);
+    if (!locked) qBox.append(h("button", { class: "btn add-q", disabled: model.questions.length >= 50, onclick: () => {
       model.questions.push({ qtype: "long", title: "", required: false, options: [] });
       drawQuestions();
       qBox.querySelectorAll(".q-title")[model.questions.length - 1]?.focus();
@@ -45,6 +62,7 @@ export async function render(root, { id }) {
 
   function questionCard(q, i) {
     const t = h("input", { type: "text", class: "q-title", maxlength: 500, placeholder: `${i + 1}번 문항`, value: q.title, disabled: locked });
+    t.setAttribute("aria-label", `${i + 1}번 문항 제목`);
     t.addEventListener("input", () => { q.title = t.value; });
     const type = select(LEGACY_TYPES[q.qtype] ? [...TYPES, [q.qtype, LEGACY_TYPES[q.qtype]]] : TYPES, q.qtype);
     type.setAttribute("aria-label", `${i + 1}번 문항 유형`);
@@ -61,6 +79,7 @@ export async function render(root, { id }) {
       if (j < 0 || j >= model.questions.length) return;
       [model.questions[i], model.questions[j]] = [model.questions[j], model.questions[i]];
       drawQuestions();
+      qBox.querySelectorAll(".q-title")[j]?.focus();
     };
     return h("div", { class: "q-card" },
       h("div", { class: "q-row" }, t, type),
@@ -71,18 +90,25 @@ export async function render(root, { id }) {
       h("div", { class: "q-foot" },
         h("label", { class: "check" }, req, "필수"),
         locked ? null : h("span", { class: "q-tools" },
-          h("button", { class: "link", onclick: () => move(-1), "aria-label": "위로" }, "▲"),
-          h("button", { class: "link", onclick: () => move(1), "aria-label": "아래로" }, "▼"),
-          h("button", { class: "link danger", onclick: () => { model.questions.splice(i, 1); drawQuestions(); } }, "삭제"))));
+          h("button", { class: "link", disabled: i === 0, onclick: () => move(-1), "aria-label": `${i + 1}번 문항 위로` }, "▲"),
+          h("button", { class: "link", disabled: i === model.questions.length - 1,
+            onclick: () => move(1), "aria-label": `${i + 1}번 문항 아래로` }, "▼"),
+          h("button", { class: "link danger", "aria-label": `${i + 1}번 문항 삭제`, onclick: () => {
+            removed.push({ question: model.questions.splice(i, 1)[0], index: i });
+            drawQuestions();
+            qBox.querySelector(".question-undo button")?.focus();
+          } }, "삭제"))));
   }
 
   function optionsEditor(q) {
     const box = h("div", { class: "options" });
     q.options.forEach((o, k) => {
-      const inp = h("input", { type: "text", value: o, maxlength: 200, disabled: locked });
+      const inp = h("input", { type: "text", value: o, maxlength: 200, disabled: locked,
+        "aria-label": `${model.questions.indexOf(q) + 1}번 문항 선택지 ${k + 1}` });
       inp.addEventListener("input", () => { q.options[k] = inp.value; });
       box.append(h("div", { class: "opt" }, h("span", { class: "dot" }, q.qtype === "multi" ? "☐" : "○"), inp,
-        locked || q.options.length <= 2 ? null : h("button", { class: "link danger", onclick: () => { q.options.splice(k, 1); drawQuestions(); } }, "✕")));
+        locked || q.options.length <= 2 ? null : h("button", { class: "link danger", "aria-label": `선택지 ${k + 1} 삭제`,
+          onclick: () => { q.options.splice(k, 1); drawQuestions(); } }, "✕")));
     });
     if (!locked && q.options.length < 20) {
       box.append(h("button", { class: "link", onclick: () => { q.options.push(`옵션 ${q.options.length + 1}`); drawQuestions(); } }, "+ 선택지 추가"));
@@ -91,7 +117,12 @@ export async function render(root, { id }) {
   }
 
   function payload() {
-    const p = { title: title.value, description: desc.value, closes_at: kstInputToIso(closes.value) };
+    const p = { title: title.value, description: desc.value, expected_revision: model.revision };
+    // Closed surveys only accept title/description. Avoid truncating seconds
+    // on a previously published deadline when only the wording was edited.
+    if (!locked || (!closes.disabled && closes.value !== isoToKstInput(model.closes_at))) {
+      p.closes_at = kstInputToIso(closes.value);
+    }
     if (!locked) {
       Object.assign(p, { questions: model.questions, opens_at: kstInputToIso(opens.value),
         min_results: +minRes.value, course_name: course.value, semester: semester.value, access_mode: access.value });
@@ -99,34 +130,100 @@ export async function render(root, { id }) {
     return p;
   }
 
-  async function save() {
-    if (!title.value.trim()) { toast("제목을 입력하세요", "error"); return null; }
+  async function report(error) {
+    if (!root.isConnected) return;
+    if (error.code !== "stale_survey") { errorToast(error); return; }
+    try {
+      const latest = await get(`/api/surveys/${model.id}`);
+      if (!conflict.isConnected) return;
+      // Do not rebase unseen questions over a colleague's work.
+      mount(conflict, h("section", { class: "notice", role: "alert", tabindex: -1 },
+        h("strong", {}, "다른 화면에서 설문이 바뀌어 요청을 중단했습니다."),
+        h("p", {}, `최신 설문 · ${latest.title} · ${STATUS_LABEL[latest.status]} · 문항 ${latest.questions.length}개`),
+        h("details", {}, h("summary", {}, "최신 문항 확인"), h("ol", {}, latest.questions.map(q => h("li", {}, q.title)))),
+        h("p", { class: "hint" }, "아래 입력은 유지됩니다. 최신 설문을 불러오면 저장하지 않은 내용이 사라집니다."),
+        h("button", { class: "btn", onclick: () => render(root, { id: model.id }).catch(errorToast) }, "최신 설문 불러오기")));
+      conflict.firstChild.focus();
+    } catch (err) { errorToast(err); }
+  }
+
+  function invalid(input, message) {
+    if (preview) { preview = false; draw(); }
+    requestAnimationFrame(() => { if (input?.isConnected) input.focus(); });
+    toast(message, "error");
+    return null;
+  }
+
+  async function save(publishing = false) {
+    if (!title.value.trim()) return invalid(title, "제목을 입력하세요");
+    if (!locked && !minRes.checkValidity()) return invalid(minRes, "결과 공개 최소 응답 수는 1~50 사이 정수로 입력하세요.");
+    if (!locked && opens.value && closes.value && opens.value >= closes.value) {
+      return invalid(closes, "마감은 시작보다 나중으로 설정해 주세요.");
+    }
+    if (!locked) {
+      const blank = model.questions.findIndex(q => !q.title.trim());
+      if (blank >= 0) {
+        if (preview) { preview = false; draw(); }
+        return invalid(qBox.querySelectorAll(".q-title")[blank], `${blank + 1}번 문항 제목을 입력해 주세요.`);
+      }
+    }
     try {
       const saved = model.id ? await patch(`/api/surveys/${model.id}`, payload()) : await post("/api/surveys", payload());
-      toast("저장했습니다", "success");
+      if (!root.isConnected) return null;
+      model.revision = saved.revision;
+      if (!publishing) toast("저장했습니다", "success");
       if (!model.id) { go(`/surveys/edit/${saved.id}`); return null; }
       return saved;
-    } catch (e) { errorToast(e); return null; }
+    } catch (e) { await report(e); return null; }
+  }
+
+  // Lock this editor only while writing. An older result cannot replace the
+  // fields in a newer editor or redirect a user who has already navigated away.
+  async function editing(action) {
+    if (!body.isConnected || body.inert) return;
+    const toolbar = root.querySelector(".toolbar");
+    toolbar.inert = body.inert = true;
+    body.setAttribute("aria-busy", "true");
+    try { await action(); }
+    catch (e) { await report(e); }
+    finally {
+      toolbar.inert = body.inert = false;
+      body.removeAttribute("aria-busy");
+    }
   }
 
   const saveBtn = h("button", { class: "btn primary" }, locked ? "변경 저장" : "초안 저장");
-  saveBtn.addEventListener("click", busy(saveBtn, async () => { const r = await save(); if (r) render(root, { id: r.id }); }));
+  saveBtn.addEventListener("click", busy(saveBtn, () => editing(async () => {
+    const r = await save();
+    if (r) await render(root, { id: r.id }, r);
+  })));
   const previewBtn = h("button", { class: "btn", onclick: () => { preview = !preview; draw(); } }, "미리보기");
   const pubBtn = h("button", { class: "btn primary" }, "게시");
   pubBtn.addEventListener("click", busy(pubBtn, async () => {
-    if (!(await confirmAction("설문 게시", "게시 후에는 문항을 수정할 수 없습니다(복제로 새 버전 생성). 게시할까요?", "게시"))) return;
-    const r = await save();
-    if (!r) return;
-    try { await post(`/api/surveys/${r.id}/publish`); toast("게시했습니다", "success"); render(root, { id: r.id }); } catch (e) { errorToast(e); }
+    if (!model.questions.length) { toast("문항을 한 개 이상 추가해 주세요.", "error"); return; }
+    const mode = access.value === "anonymous" ? "로그인 없는 익명 참여" : "로그인 후 계정당 1회";
+    if (!(await confirmAction("설문 게시", `‘${title.value}’ · ${mode} · 결과 공개 ${minRes.value}건 이상. 저장 후 게시하며 게시된 문항은 수정할 수 없습니다. 게시할까요?`, "게시"))) return;
+    await editing(async () => {
+      const r = await save(true);
+      if (!r) return;
+      const published = await post(`/api/surveys/${r.id}/publish`, { expected_revision: r.revision });
+      if (root.isConnected) { toast("게시했습니다", "success"); await render(root, { id: r.id }, published); }
+    });
   }));
   const closeBtn = h("button", { class: "btn danger" }, "설문 종료");
   closeBtn.addEventListener("click", busy(closeBtn, async () => {
     if (!(await confirmAction("설문 종료", "더 이상 응답을 받지 않습니다. 종료할까요?", "종료", true))) return;
-    try { await post(`/api/surveys/${model.id}/close`); render(root, { id: model.id }); } catch (e) { errorToast(e); }
+    await editing(async () => {
+      const closed = await post(`/api/surveys/${model.id}/close`, { expected_revision: model.revision });
+      await render(root, { id: model.id }, closed);
+    });
   }));
   const dupBtn = h("button", { class: "btn" }, "복제(새 버전)");
   dupBtn.addEventListener("click", busy(dupBtn, async () => {
-    try { const d = await post(`/api/surveys/${model.id}/duplicate`); go(`/surveys/edit/${d.id}`); } catch (e) { errorToast(e); }
+    await editing(async () => {
+      const d = await post(`/api/surveys/${model.id}/duplicate`);
+      if (root.isConnected) go(`/surveys/edit/${d.id}`);
+    });
   }));
   const linkBtn = h("button", { class: "btn", onclick: async () => {
     const url = surveyUrl(model);
@@ -143,7 +240,7 @@ export async function render(root, { id }) {
     }
     previewBtn.textContent = "미리보기";
     drawQuestions();
-    body.replaceChildren(
+    mount(body,
       h("div", { class: "panel survey-settings" }, title, desc,
         field("참여 방식", access, "로그인형도 답변 작성자는 결과에 표시되지 않습니다. 익명형은 쿠키 삭제·다른 기기로 다시 참여할 수 있습니다. 게시 후 방식은 변경할 수 없습니다."),
         h("div", { class: "grid-form" }, field("교과목", course), field("학기", semester),
@@ -158,14 +255,16 @@ export async function render(root, { id }) {
     h("div", { class: "toolbar" }, saveBtn, previewBtn,
       model.id ? h("button", { class: "btn danger", onclick: async () => {
         if (!await confirmAction("설문 삭제", "설문을 휴지통으로 옮기고 응답 접수를 중단합니다. 기존 답변은 보존하며 복원해도 자동으로 다시 공개되지 않습니다. 저장하지 않은 편집 내용은 사라집니다.", "삭제", true)) return;
-        try { await post(`/api/surveys/${model.id}/trash`); go("/surveys"); toast("휴지통으로 옮겼습니다", "success"); }
-        catch (e) { errorToast(e); }
+        await editing(async () => {
+          await post(`/api/surveys/${model.id}/trash`, { expected_revision: model.revision });
+          if (root.isConnected) { go("/surveys"); toast("휴지통으로 옮겼습니다", "success"); }
+        });
       } }, "삭제") : null,
       s.status === "draft" && model.id ? pubBtn : null,
       s.status === "published" ? closeBtn : null,
       model.id ? dupBtn : null, model.id && s.status !== "draft" ? linkBtn : null,
       s.status === "published" ? h("button", { class: "btn", onclick: () => showSurveyQr(model) }, "QR 공유") : null,
       model.id && s.status !== "draft" ? h("a", { class: "btn", href: `#/surveys/results/${model.id}` }, "결과") : null),
-    body);
+    conflict, body);
   draw();
 }

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field, StrictInt
 
 QType = Literal["short", "long", "single", "multi", "dropdown", "scale5"]
 
@@ -29,21 +29,35 @@ class SurveyCreateIn(BaseModel):
     course_name: str = Field(default="", max_length=120)
     semester: str = Field(default="", max_length=40)
     questions: list[QuestionIn] = Field(default_factory=list, max_length=50)
-    opens_at: datetime | None = None
-    closes_at: datetime | None = None
-    min_results: int | None = Field(default=None, ge=1, le=50)
+    opens_at: AwareDatetime | None = None
+    closes_at: AwareDatetime | None = None
+    min_results: StrictInt | None = Field(default=None, ge=1, le=50)
 
 
-class SurveyUpdateIn(BaseModel):
+class SurveyRevisionIn(BaseModel):
+    expected_revision: str | None = Field(None, pattern=r"^[a-f0-9]{64}$")
+
+
+class SurveyTrashIn(SurveyRevisionIn):
+    expected_updated_at: AwareDatetime | None = None
+    response_count: StrictInt | None = Field(None, ge=0)
+
+
+class SurveyPurgeIn(SurveyTrashIn):
+    confirmation: str
+    response_count: StrictInt = Field(ge=0)
+
+
+class SurveyUpdateIn(SurveyRevisionIn):
     access_mode: Literal["login", "anonymous"] | None = None
     title: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
     course_name: str | None = Field(default=None, max_length=120)
     semester: str | None = Field(default=None, max_length=40)
     questions: list[QuestionIn] | None = Field(default=None, max_length=50)
-    opens_at: datetime | None = None
-    closes_at: datetime | None = None
-    min_results: int | None = Field(default=None, ge=1, le=50)
+    opens_at: AwareDatetime | None = None
+    closes_at: AwareDatetime | None = None
+    min_results: StrictInt | None = Field(default=None, ge=1, le=50)
 
 
 class SurveyOut(BaseModel):
@@ -64,7 +78,12 @@ class SurveyOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class SurveyEditorOut(SurveyOut):
+    revision: str
+
+
 class SurveyStaffListOut(BaseModel):
+    updated_at: datetime
     access_mode: str
     public_token: str | None
     id: int
@@ -87,6 +106,7 @@ class SurveyStudentListOut(BaseModel):
     course_name: str
     semester: str
     status: str
+    opens_at: datetime | None
     closes_at: datetime | None
     is_open: bool
     participated: bool
@@ -99,4 +119,4 @@ class SurveyStudentOut(SurveyOut):
 
 class SubmitIn(BaseModel):
     # key = 문항 id(문자열), value = 응답
-    answers: dict[str, str | int | list[str] | None]
+    answers: dict[str, str | StrictInt | list[str] | None] = Field(max_length=50)
