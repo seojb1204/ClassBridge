@@ -8,14 +8,14 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse, Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require
 from app.core.errors import BadRequest, Forbidden
 from app.core.permissions import P
 from app.db import get_db
-from app.infra.excel import build_workbook, sanitize_cell
+from app.infra.excel import build_workbook, printable_text, sanitize_cell
 from app.models import Booking, Slot, User
 from app.services.booking_service import kst_range
 from app.timeutil import to_kst as as_kst
@@ -40,7 +40,18 @@ def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", 
     if days < 1 or days > 366:
         raise BadRequest("시작일과 종료일을 확인해 주세요. 한 번에 최대 366일입니다")
     since, until = kst_range(start, days)
-    stmt = (select(Booking, User, Slot).outerjoin(User, User.id == Booking.student_id)
+    # Project only the selected columns. Avoid loading the full account, private
+    # notes or the booking's eager slot relationship into the identity map.
+    columns = [Slot.start_at, Slot.end_at, func.coalesce(func.nullif(Booking.applicant_name, ""), User.name,
+               "계정 미연결").label("applicant"), Booking.consultation_type, Booking.consultation_mode,
+               Booking.status, Slot.location, Booking.topic]
+    if include_numbers:
+        columns.extend((Booking.student_number, Booking.grade))
+    if include_contacts:
+        columns.append(User.email)
+    if include_notes:
+        columns.append(Booking.professor_note)
+    stmt = (select(*columns).select_from(Booking).outerjoin(User, User.id == Booking.student_id)
             .join(Slot, Slot.id == Booking.slot_id).where(Slot.start_at >= since, Slot.start_at < until))
     if student_id is not None:
         stmt = stmt.where(Booking.student_id == student_id)
@@ -55,20 +66,20 @@ def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", 
     if include_notes:
         header += ["교수자 전용 상담 기록"]
     rows = []
-    for b, u, slot in items:
-        row = [as_kst(slot.start_at).strftime("%Y-%m-%d %H:%M"), as_kst(slot.end_at).strftime("%Y-%m-%d %H:%M"),
-               b.applicant_name or (u.name if u else "계정 미연결"), LABELS.get(b.consultation_type, b.consultation_type),
-               LABELS.get(b.consultation_mode, b.consultation_mode), LABELS[b.status], slot.location, b.topic]
+    for b in items:
+        row = [as_kst(b.start_at).strftime("%Y-%m-%d %H:%M"), as_kst(b.end_at).strftime("%Y-%m-%d %H:%M"),
+               b.applicant, LABELS.get(b.consultation_type, b.consultation_type),
+               LABELS.get(b.consultation_mode, b.consultation_mode), LABELS[b.status], b.location, b.topic]
         if include_numbers:
             row += [b.student_number, b.grade or ""]
         if include_contacts:
-            row += [u.email if u else ""]
+            row += [b.email or ""]
         if include_notes:
             row += [b.professor_note]
         rows.append(row)
     filename = f"ClassBridge-{start}-{end}"
-    counts = Counter(LABELS[b.status] for b, _, _ in items)
     if format == "xlsx":
+        counts = Counter(LABELS[b.status] for b in items)
         return Response(build_workbook([("상담 목록", header, rows), ("상태별 통계", ["상태", "건수"], counts.items())]),
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'})
@@ -81,7 +92,7 @@ def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", 
                         headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
     sections = []
     for row in rows:
-        values = "".join(f"<dt>{escape(key)}</dt><dd>{escape(str(value or '—'))}</dd>"
+        values = "".join(f"<dt>{escape(key)}</dt><dd>{escape(printable_text(str(value or '—')))}</dd>"
                          for key, value in zip(header, row, strict=True))
         sections.append(f'<section class="export-record"><dl>{values}</dl></section>')
     return HTMLResponse(f'''<!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -91,4 +102,4 @@ def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", 
 <p>인쇄 대상에서 ‘PDF로 저장’을 선택하세요. 내려받은 파일의 보관·공유에 주의해 주세요.</p></div>
 <h1>ClassBridge 상담 자료</h1><p>{start} ~ {end} · {len(rows)}건 · 한국 시간 기준</p>
 {''.join(sections) or '<p>해당 기간의 예약이 없습니다.</p>'}
-<script src="/static/js/export-print.js"></script></body></html>''')
+<script src="/static/js/export-print.js"></script></body></html>''', headers={"Referrer-Policy": "no-referrer"})

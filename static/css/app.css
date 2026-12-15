@@ -881,7 +881,49 @@ tr[hidden] { display: none; }
 .registration-tabs .btn { min-width: 0; padding: 8px 4px; }
 .staff-booking-form { display: grid; gap: 8px; }
 .staff-booking-form .field { margin: 0; }
-.booking-time-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.staff-booking-form, .staff-booking-form .field { min-width: 0; }
+.booking-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.registration-error:empty { display: none; }
+.staff-booking-form .hint { margin: 0; }
+.student-lookup { min-width: 0; scroll-margin-block: 12px; }
+.export-panel .student-lookup { scroll-margin-block: 10rem 6rem; }
+@media (max-width: 720px) {
+  .export-panel .student-lookup { scroll-margin-block: 4rem 6rem; }
+}
+.student-search, .selected-account { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.student-search .field { margin: 0; min-width: 0; }
+.student-results:not(:empty) { max-height: min(270px, 36dvh); overflow: auto; overscroll-behavior: contain; margin-top: 6px; }
+.student-option, .selected-account { background: var(--panel); color: var(--text); width: 100%; text-align: left;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; overflow-wrap: anywhere; }
+.student-option { display: block; min-height: 48px; cursor: pointer; margin-bottom: 4px; }
+.student-option:hover, .student-option:focus, .selected-account { background: var(--bg); border-color: var(--primary); }
+.student-option small, .selected-account small { display: block; font-size: .875rem; color: var(--muted); }
+.student-lookup .hint:not(:empty) { display: block; margin-block: 6px; }
+.selected-account { align-items: center; }
+.selected-account > div { min-width: 0; }
+.staff-booking-form summary { cursor: pointer; padding-block: 10px; }
+.staff-booking-form > * { min-width: 0; }
+.staff-booking-form :is(input, textarea) { min-width: 0; max-width: 100%; }
+.modal-body, .export-panel { overflow-wrap: anywhere; }
+.export-panel { max-width: 920px; }
+.export-panel summary { font-weight: 700; cursor: pointer; min-height: 44px; line-height: 44px; }
+.export-dates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: .75rem 0 0; }
+.export-dates input { min-width: 0; max-width: 100%; }
+.export-panel .check { min-height: 44px; }
+.export-panel .checks { gap: 0 1rem; margin-top: .5rem; }
+.export-panel .toolbar { margin-bottom: 0; gap: 8px; }
+.export-panel .student-lookup { max-width: 580px; }
+.export-notice .error-box { margin-bottom: 0; }
+.btn[aria-busy=true] { opacity: .7; cursor: progress; }
+@media (max-width: 420px) {
+  .export-panel { padding: .8rem; }
+  .export-panel .toolbar a { flex: 1 1 auto; }
+  .export-panel .btn { padding-inline: .55rem; }
+  .export-dates input { padding-inline: .2rem; }
+}
+@media (max-width: 359px) {
+  .export-dates { grid-template-columns: minmax(0, 1fr); }
+}
 .staff-booking-form > .btn { width: 100%; min-height: 48px; margin-top: 8px; }
 body:has(.registration-sheet) { overflow: hidden; }
 @media (max-width: 720px) {

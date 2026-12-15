@@ -37,9 +37,10 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = "GET", body, onHeaders } = {}) {
-  if (method !== "GET") clearCalendarCache();
-  const headers = { Accept: "application/json" };
+export async function api(path, { method = "GET", body, onHeaders, fileType } = {}) {
+  const changesData = method !== "GET" && !path.endsWith("/search");
+  if (changesData) clearCalendarCache();
+  const headers = { Accept: fileType || "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const session = csrfToken;
   if (session && (path.startsWith("/api/") || path === "/auth/logout")) headers["X-CSRF-Token"] = session;
@@ -50,8 +51,21 @@ export async function api(path, { method = "GET", body, onHeaders } = {}) {
   } catch {
     throw new ApiError(0, "network", "네트워크 오류입니다. 연결을 확인한 뒤 다시 시도하세요.");
   }
-  if (method !== "GET") clearCalendarCache();
+  if (changesData) clearCalendarCache();
   if (res.status === 204) return null;
+  if (fileType && res.ok) {
+    if (res.headers.get("Content-Type")?.split(";")[0] !== fileType) {
+      throw new ApiError(res.status, "invalid_file", "파일 형식을 확인할 수 없습니다. 다시 시도해 주세요.");
+    }
+    const name = res.headers.get("Content-Disposition")?.match(/filename="([a-z0-9-]+\.(?:xlsx|csv))"/i)?.[1];
+    try {
+      const blob = await res.blob();
+      if (!blob.size || !name) throw new Error();
+      return { name, blob };
+    } catch {
+      throw new ApiError(0, "network", "파일을 모두 받지 못했습니다. 연결을 확인하고 다시 시도해 주세요.");
+    }
+  }
   let data = null;
   try { data = await res.json(); } catch { /* 본문 없음 */ }
   if (!res.ok) {
@@ -69,6 +83,27 @@ export const post = (p, body = {}) => api(p, { method: "POST", body });
 export const put = (p, body = {}) => api(p, { method: "PUT", body });
 export const patch = (p, body = {}) => api(p, { method: "PATCH", body });
 export const del = (p) => api(p, { method: "DELETE" });
+
+export async function saveExport(link, path, format = "xlsx") {
+  if (link.hasAttribute("aria-busy")) return;
+  link.setAttribute("aria-busy", "true");
+  const session = csrfToken;
+  try {
+    const fileType = format === "csv" ? "text/csv" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const { name, blob } = await api(path, { fileType });
+    if (!link.isConnected || csrfToken !== session) return;
+    const a = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    a.href = url;
+    a.download = name;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  } finally {
+    link.removeAttribute("aria-busy");
+  }
+}
 
 // The booking API keeps its array response for existing calendar clients.
 export async function bookingPage(path, body) {

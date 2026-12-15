@@ -57,6 +57,15 @@ def count_users(db: Session, role: str | None, q: str | None) -> int:
     return db.scalar(select(func.count()).select_from(User).where(*_filters(role, q)))
 
 
+def student_choices(db: Session, query: str | None, *, limit: int | None = None, offset: int = 0) -> list[dict]:
+    stmt = (select(User.id, User.name, User.email)
+            .where(User.is_active.is_(True), *_filters("student", query))
+            .order_by(User.name, User.id))
+    if limit is not None:
+        stmt = stmt.limit(limit).offset(offset)
+    return [dict(row) for row in db.execute(stmt).mappings()]
+
+
 def lock_active_admins(db: Session) -> list[User]:
     """활성 관리자 행을 잠근다 (PostgreSQL). 마지막 관리자 강등 경쟁 상태 방지."""
     stmt = (

@@ -3,6 +3,7 @@ import os
 import re
 
 import pytest
+from openpyxl import load_workbook
 from playwright.sync_api import expect
 
 from tests.e2e.quality_helpers import capture, request
@@ -64,6 +65,12 @@ def test_faculty_response_threshold_and_closed_title_change(server, browser):  #
             admin.page.reload()
             expect(admin.page.locator(".texts li")).to_have_count(2)
             expect(admin.page.locator("main")).not_to_contain_text("@example.test")
+            with admin.page.expect_download() as file:
+                admin.page.get_by_role("link", name="엑셀 다운로드").click()
+            assert file.value.suggested_filename.startswith(f"survey-{sid}-")
+            with file.value.path().open("rb") as stream:
+                rows = list(load_workbook(stream)["응답"].values)
+            assert {row[0] for row in rows[1:]} == {"점심 시간", "오후 세 시"}
     page.get_by_role("button", name="설문 종료").click()
     page.get_by_role("dialog").get_by_role("button", name="종료", exact=True).click()
     expect(page.get_by_role("button", name="설문 종료")).to_have_count(0)

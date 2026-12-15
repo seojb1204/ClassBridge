@@ -31,6 +31,9 @@ from app.schemas.bookings import (
     StaffBookingSearchIn,
     StaffOverviewOut,
     StudentBookingOut,
+    StudentChoice,
+    StudentChoices,
+    StudentSearchIn,
 )
 from app.services import booking_service as svc
 from app.services import staff_insights as insights_svc
@@ -236,12 +239,19 @@ def history(booking_id: int, p: Principal = Depends(require(P.BOOKING_MANAGE)),
     return svc.booking_history(db, p.user, booking_id)
 
 
-@router.get("/students")
+@router.get("/students", response_model=list[StudentChoice])
 def list_students(q: str | None = None, p: Principal = Depends(require(P.BOOKING_MANAGE)),
                   db: Session = Depends(get_db)):
     """대리 예약용 학생 목록 (활성 학생의 이름·이메일만)."""
-    return [{"id": u.id, "name": u.name, "email": u.email}
-            for u in users_repo.list_users(db, role="student", q=q) if u.is_active]
+    return users_repo.student_choices(db, q)
+
+
+@router.post("/students/search", response_model=StudentChoices)
+def find_students(body: StudentSearchIn, p: Principal = Depends(require(P.BOOKING_MANAGE)),
+                  db: Session = Depends(get_db)):
+    """대리 예약·내보내기에서 사용할 활성 학생 검색. 요청당 최대 20명."""
+    rows = users_repo.student_choices(db, body.q, offset=body.offset, limit=21)
+    return {"items": rows[:20], "has_more": len(rows) > 20}
 
 
 @router.delete("/slots/{slot_id}", status_code=204)

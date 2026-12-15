@@ -1,5 +1,5 @@
 // 설문 목록(교수자/학생), 응답 화면, 결과 화면
-import { get, post } from "../api.js";
+import { get, post, saveExport } from "../api.js";
 import { go } from "../router.js";
 import { can, feature } from "../state.js";
 import { fmtDateTime } from "../time.js";
@@ -121,7 +121,10 @@ export async function renderResults(root, { id }) {
   const analysisBox = h("div", {});
   mount(root, head,
     h("div", { class: "toolbar" },
-      can("data:export") ? h("a", { class: "btn", href: `/api/surveys/${id}/export.xlsx` }, "엑셀 다운로드") : null,
+      can("data:export") ? h("a", { class: "btn", href: `/api/surveys/${id}/export.xlsx`, onclick: event => {
+        event.preventDefault();
+        saveExport(event.currentTarget, `/api/surveys/${id}/export.xlsx`).catch(errorToast);
+      } }, "엑셀 다운로드") : null,
       can("ai:analyze") && ["demo", "external"].includes(feature("ai")) ? h("button", { class: "btn", onclick: async () => {
         try { analysisBox.replaceChildren(renderAnalysis(await post("/api/analysis", { source: "survey", survey_id: +id }))); }
         catch (e) { errorToast(e); }

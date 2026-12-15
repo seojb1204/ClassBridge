@@ -88,6 +88,22 @@ class BookingCreateIn(BaseModel):
     consultation_mode: Literal["in_person", "online"] = "in_person"
 
 
+class StudentSearchIn(BaseModel):
+    q: str = Field("", max_length=320)
+    offset: int = Field(0, ge=0, le=2_147_483_647)
+
+
+class StudentChoice(BaseModel):
+    id: int
+    name: str
+    email: str
+
+
+class StudentChoices(BaseModel):
+    items: list[StudentChoice]
+    has_more: bool
+
+
 class StaffBookingFilters(BaseModel):
     start: date | None = None
     days: int = Field(31, ge=1, le=370)

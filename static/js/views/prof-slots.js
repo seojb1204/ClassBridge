@@ -50,6 +50,7 @@ export async function renderRegistration(root) {
   const buttons = kinds.map(([kind, label]) => h("button", {type: "button", class: "btn",
     "aria-pressed": String(registrationKind === kind), onclick: () => choose(kind)}, label));
   const choose = kind => {
+    if (panel.querySelector('button[type="submit"]:disabled')) return;
     if (kind === "booking") booking ||= staffBookingForm(value => saved(kstParts(value.slot.start_at).date), seed);
     registrationKind = kind;
     buttons.forEach((button, i) => {
