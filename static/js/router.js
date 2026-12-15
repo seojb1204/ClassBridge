@@ -48,7 +48,7 @@ export async function resolve() {
         h("button", { class: "btn", onclick: () => resolve() }, "다시 시도"));
     }
     if (version !== resolution || !view.isConnected) return;
-    view.focus({ preventScroll: true });
+    if (!view.contains(document.activeElement)) view.focus({ preventScroll: true });
     // New destinations start at their heading; in-page calendar redraws keep scroll.
     if (renderedPath !== path) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
     renderedPath = path;

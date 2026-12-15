@@ -76,8 +76,8 @@ export async function renderRegistration(root) {
   });
   [...root.children].forEach(el => { el.inert = true; });
   root.append(h("div", {class: "registration-backdrop", onclick: event => { if (event.target.classList.contains('registration-backdrop')) close(); }}, sheet));
-  // The router focuses #view after rendering. Move focus into the dialog on the next frame.
-  requestAnimationFrame(() => { if (sheet.isConnected) sheet.focus({preventScroll: true}); });
+  // A user can press Escape as soon as the sheet appears.
+  sheet.focus({preventScroll: true});
 }
 
 export async function render(root) {

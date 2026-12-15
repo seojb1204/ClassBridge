@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const source=fs.readFileSync('static/js/components/week-calendar.js','utf8').replace(/^import .*;\n/gm,'').replace(/export /g,'');
+const source=fs.readFileSync('static/js/components/week-calendar.js','utf8').replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
 const time=fs.readFileSync('static/js/time.js','utf8').replace(/export /g,'');
 const nodes=[];
 function h(tag,attrs={},...children){const n={tag,attrs,children:children.flat(),style:{},dataset:{},append(...x){this.children.push(...x)}};nodes.push(n);return n;}
