@@ -109,6 +109,16 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
         prof.page.set_viewport_size(PC)
         prof.go("/bookings")
 
+    def move_booking():
+        prof.page.locator("tr[data-booking-id]").first.get_by_role("button", name="예약·상담 상세").click()
+        prof.page.get_by_role("button", name="일정 조정", exact=True).click()
+        prof.page.locator(".move-day-buttons button").first.wait_for()
+
+    def leave_move():
+        prof.page.keyboard.press("Escape")
+        prof.page.locator(".move-form").wait_for(state="detached")
+        prof.go("/announcement")
+
     def staff_booking():
         prof.page.get_by_role("button", name="예약 등록", exact=True).click()
         prof.page.locator(".staff-booking-form").wait_for()
@@ -135,7 +145,7 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
         ("timetable", lambda: go_to_day(prof, day)), ("timetable-mobile", small_timetable),
         ("day", day_picker), ("create", new_slot), ("delegated", staff_booking), ("slot-edit", edit_empty_slot),
         ("existing-booking", existing_booking), ("bookings", restore_width),
-        ("announcement", go(prof, "/announcement")), ("notes", go(prof, "/staff/insights")),
+        ("move", move_booking), ("announcement", leave_move), ("notes", go(prof, "/staff/insights")),
         ("edit", go(prof, "/surveys/edit/new")), ("suggestions", go(prof, "/suggestions")),
         ("inbox", go(prof, "/inbox")), ("personal", go(prof, "/personal")),
     ]))

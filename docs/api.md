@@ -51,7 +51,7 @@
 | PUT | `/api/bookings/{booking_id}/note` | booking:note | 비공개 상담 기록 저장 |
 | POST | `/api/bookings/{booking_id}/outcome` | booking:manage | 상담 시작 후 완료·미참석 처리와 정정 |
 | POST | `/api/bookings/{booking_id}/reschedule` | slot:view | 같은 예약 번호로 시간 변경. 실패 시 기존 예약 유지 |
-| GET | `/api/bookings/{booking_id}/updates` | booking:self | 본인 예약 변경 내역 |
+| GET | `/api/bookings/{booking_id}/updates` | booking:self | 본인 예약 변경 내역. `include_current=true`이면 같은 시점의 상태·시간·장소 포함 |
 | POST | `/api/bookings/{booking_id}/updates/{event_id}/read` | booking:self | 본인이 확인한 변경 기록까지 읽음 처리 |
 | GET | `/api/exports/consultations` | data:export | 선택 열·기간의 상담 자료를 엑셀 또는 CSV로 내려받기 |
 | GET | `/api/inbox` | booking:manage | 본인에게 도착한 알림과 미확인 건수 |
@@ -71,7 +71,7 @@
 | GET | `/api/site/qr.svg` | 공개 | 사이트 공유용 SVG QR 코드 |
 | GET | `/api/slots` | slot:view | 기간별 상담 시간과 현재 계정의 예약 가능 여부 |
 | POST | `/api/slots` | slot:manage | 평일 상담 시간 일괄 생성 |
-| GET | `/api/slots/available-days` | slot:view | 신청 또는 변경 가능한 날짜와 시간 수 |
+| GET | `/api/slots/available-days` | slot:view | 예약 가능한 날짜와 시간 수. 교수자·관리자만 `staff_move_from`으로 기존 시간을 제외해 일정 조정 후보 조회 |
 | POST | `/api/slots/preview` | slot:manage | 반복·휴식·제외 날짜를 반영한 생성 시간 및 충돌 확인 |
 | POST | `/api/slots/replace` | slot:manage | 확인한 빈 시간만 교체하고 새 일정 생성 |
 | DELETE | `/api/slots/{slot_id}` | slot:manage | 예약 이력이 없는 취소된 시간 삭제 |

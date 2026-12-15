@@ -43,8 +43,9 @@ def test_student_change_read_ack_and_staff_menu(server, browser, viewport):  # n
         row['unread_update'] = False
         route.fulfill(status=204)
     p.route('**/api/bookings/mine', lambda r: r.fulfill(json=[row]))
-    p.route('**/api/bookings/777/updates', lambda r: r.fulfill(json=[
-        {'id': 9, 'action': 'cancel_by_staff', 'at': '2026-11-18T10:00:00+09:00', 'detail': '일정 변경'}]))
+    p.route('**/api/bookings/777/updates?include_current=true', lambda r: r.fulfill(json={
+        'status': 'cancelled', **row['slot'], 'events': [
+            {'id': 9, 'action': 'cancel_by_staff', 'at': '2026-11-18T10:00:00+09:00', 'detail': '일정 변경'}]}))
     p.route('**/api/bookings/777/updates/9/read', read)
     student.go('/my-bookings')
     expect(p.get_by_text('취소됨 · 미확인', exact=True)).to_be_visible()

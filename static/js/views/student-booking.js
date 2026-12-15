@@ -6,7 +6,7 @@ import { calendarGet as get, clearCalendarCache, saveBooking } from "../api.js";
 import { announcementPanel, loadAnnouncement } from "../components/announcement.js";
 import { bookingDeadline } from "../components/booking-deadline.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, weekNav } from "../components/week-calendar.js";
-import { fmtDateTime, fmtDateTimeRange, kstParts, mondayOf, todayKst } from "../time.js";
+import { fmtDateTime, fmtAppointment, kstParts, mondayOf, todayKst } from "../time.js";
 import { errorToast, field, h, modal, mount, select, toast } from "../ui.js";
 import { state } from "../state.js";
 import { watchRefresh } from "../live-refresh.js";
@@ -90,7 +90,7 @@ async function draw(root, revealDay = false, background = false) {
       h("button", { class: "btn small", onclick: () => { pendingDraft.delete(root); draw(root); } }, "입력 지우기")) : null,
     announcementPanel(announcement, root.querySelector(".announcement-panel")),
     active ? h("div", { class: "notice booking-active", role: "status", tabindex: -1 },
-      h("div", { class: "booking-confirmed" }, h("strong", {}, "예약 확정 · ", fmtDateTimeRange(active.slot.start_at, active.slot.end_at)),
+      h("div", { class: "booking-confirmed" }, h("strong", {}, "예약 확정 · ", fmtAppointment(active.slot.start_at, active.slot.end_at)),
         h("a", { href: "#/my-bookings" }, "예약 내역")),
       bookingDeadline(active),
       !closed && availableDays?.length ? h("span", {}, "다른 시간을 선택하면 취소 없이 변경할 수 있습니다.") : null) : null,
@@ -155,7 +155,7 @@ async function openSlot(root, s, active, policy) {
     }
     const closed = active.can_change === false;
     const result = await modal("내 상담 예약", h("div", { class: "booking-detail" },
-      h("p", {}, h("strong", {}, fmtDateTimeRange(s.start_at, s.end_at))),
+      h("p", {}, h("strong", {}, fmtAppointment(s.start_at, s.end_at))),
       h("p", { class: "muted" }, "예약 확정 · " + (s.kind === "group" ? "단체 상담" : "개인 상담")),
       s.location ? h("p", {}, "장소 · ", s.location) : null,
       s.note ? h("p", { class: "pre student-instructions" }, s.note) : null,
@@ -199,13 +199,13 @@ async function openSlot(root, s, active, policy) {
     consultationType.value = draft.consultation_type;
   }
   const info = h("div", { class: "student-booking-form" },
-    active ? null : h("strong", {}, fmtDateTimeRange(s.start_at, s.end_at)),
+    active ? null : h("strong", {}, fmtAppointment(s.start_at, s.end_at)),
     h("p", { class: "booking-location" },
       s.kind === "group" ? `단체 상담 · 남은 자리 ${s.remaining}` : "개인 상담", s.location ? " · " + s.location : ""),
     s.note ? h("p", { class: "pre student-instructions" }, s.note) : null,
     active ? h("div", { class: "notice" },
-      h("p", {}, `변경 전: ${fmtDateTimeRange(active.slot.start_at, active.slot.end_at)}`),
-      h("p", {}, `변경 후: ${fmtDateTimeRange(s.start_at, s.end_at)}`),
+      h("p", {}, `변경 전: ${fmtAppointment(active.slot.start_at, active.slot.end_at)}`),
+      h("p", {}, `변경 후: ${fmtAppointment(s.start_at, s.end_at)}`),
       h("p", {}, "예약을 취소하거나 새로 만들지 않고 기존 예약의 시간만 변경합니다. 상담 내용은 유지됩니다."),
       h("p", { class: "muted" }, `기존 상담과 새 상담 모두 시작 ${policy.booking_deadline_minutes}분 전까지 변경할 수 있습니다.`))
       : h("div", { class: "student-booking-fields" }, field("이름", applicantName), field("학번 (선택)", studentNumber),

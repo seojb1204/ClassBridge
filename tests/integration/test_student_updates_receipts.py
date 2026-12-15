@@ -15,6 +15,7 @@ def test_student_updates_ownership_notes_and_racing_ack(clients):
     first = student.get('/api/bookings/mine').json()[0]
     assert first['unread_update']
     assert other.get(path + '/updates').status_code == 404
+    assert other.get(path + '/updates?include_current=true').status_code == 404
     assert other.post(path + f"/updates/{first['latest_update_id']}/read").status_code == 404
     assert prof.put(path + '/note', json={'note': 'STAFF PRIVATE'}).status_code == 200
     r = prof.post(path + '/reschedule', json={'new_slot_id': slots[1], 'reason': '일정 조정'})
@@ -23,6 +24,11 @@ def test_student_updates_ownership_notes_and_racing_ack(clients):
     assert events[-1]['action'] == 'rescheduled'
     assert '일정 조정' in events[-1]['detail']
     assert 'STAFF PRIVATE' not in str(events)
+    review = student.get(path + '/updates?include_current=true').json()
+    assert set(review) == {"status", "start_at", "end_at", "location", "events"}
+    assert review["events"] == events
+    assert review["status"] == "booked" and review["start_at"] == r.json()["slot"]["start_at"]
+    assert "STAFF PRIVATE" not in str(review) and "actor_id" not in str(review)
     assert student.post(path + f"/updates/{first['latest_update_id']}/read").status_code == 204
     assert student.get('/api/bookings/mine').json()[0]['unread_update']
     last = events[-1]['id']
@@ -38,6 +44,8 @@ def test_self_booking_does_not_raise_staff_update(clients):
     slot = make_slots(clients['prof'])[0]
     assert clients['s1'].post('/api/bookings', json={'slot_id': slot}).status_code == 201
     assert not clients['s1'].get('/api/bookings/mine').json()[0]['unread_update']
+    bid = clients["s1"].get("/api/bookings/mine").json()[0]["id"]
+    assert clients["s1"].get(f"/api/bookings/{bid}/updates?include_current=true").json()["events"] == []
 
 
 def test_anonymous_receipt_private_reply_and_trash(app, clients):

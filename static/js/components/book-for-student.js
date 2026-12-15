@@ -1,5 +1,5 @@
 import { get, saveBooking } from "../api.js";
-import { addDays, fmtDateTimeRange, kstInputToIso, kstParts, nextWeekday } from "../time.js";
+import { addDays, fmtAppointment, kstInputToIso, kstParts, nextWeekday } from "../time.js";
 import { busy, confirmAction, errorToast, field, h, mount, toast } from "../ui.js";
 import { studentLookup } from "./student-lookup.js";
 
@@ -12,7 +12,7 @@ export function canRegisterAt(slot) {
 
 function slotSummary(slot) {
   return [
-    h("strong", {}, fmtDateTimeRange(slot.start_at, slot.end_at)),
+    h("strong", {}, fmtAppointment(slot.start_at, slot.end_at)),
     h("div", {}, slot.kind === "group" ? `단체 · 남은 자리 ${slot.remaining}/${slot.capacity}명` : "개인 상담",
       slot.location ? ` · ${slot.location}` : ""),
     slot.note ? h("details", {}, h("summary", {}, "학생 안내"), h("div", { class: "pre" }, slot.note)) : null,
@@ -54,7 +54,7 @@ export function staffBookingForm(onSaved = () => {}, seed = null) {
   function checkBeforeRetry(error) {
     save.hidden = true;
     const unknown = error.code === "unknown_booking";
-    if (slot) mount(selectedTime, h("strong", {}, fmtDateTimeRange(slot.start_at, slot.end_at)));
+    if (slot) mount(selectedTime, h("strong", {}, fmtAppointment(slot.start_at, slot.end_at)));
     const refresh = h("button", { type: "button", class: "btn" }, "최신 일정 확인");
     const message = h("p", { class: "error-box", role: "alert" }, error.message);
     refresh.addEventListener("click", busy(refresh, async () => {

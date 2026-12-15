@@ -54,3 +54,9 @@ export function isoToKstInput(iso) {
 // Some historical or partial responses omit the end time; keep the rest readable.
 export const fmtDateTimeRange = (start, end) => fmtDateTime(start)
   + (end && Number.isFinite(Date.parse(end)) ? `–${fmtTime(end)}` : "");
+
+// An appointment in another year can share its month and day with a visible option.
+export function fmtAppointment(start, end) {
+  const year = kstParts(start).date.slice(0, 4);
+  return (year === todayKst().slice(0, 4) ? "" : year + "년 ") + fmtDateTimeRange(start, end);
+}

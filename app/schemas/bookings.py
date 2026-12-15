@@ -232,3 +232,18 @@ class EventOut(BaseModel):
     at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class StudentUpdate(BaseModel):
+    id: int
+    action: str
+    detail: str
+    at: datetime
+
+
+class StudentUpdateReview(BaseModel):
+    status: str
+    start_at: datetime
+    end_at: datetime
+    location: str
+    events: list[StudentUpdate]

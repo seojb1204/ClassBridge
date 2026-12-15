@@ -536,7 +536,7 @@ def reschedule(db: Session, actor: User, booking_id: int, new_slot_id: int, reas
     def work():
         booking = _visible_booking(db, actor, booking_id, lock=True)
         if booking.status != "booked":
-            raise Conflict("진행 중인 예약만 변경할 수 있습니다")
+            raise Conflict("진행 중인 예약만 변경할 수 있습니다", code="bad_transition")
         if expected_slot_id is not None and booking.slot_id != expected_slot_id:
             raise Conflict("예약 시간이 이미 변경되었습니다. 새로고침 후 다시 선택해 주세요",
                            code="booking_changed")
@@ -668,22 +668,26 @@ def delete_empty_cancelled_slot(db: Session, actor: User, slot_id: int) -> None:
     _atomic(db, actor, work)
 
 
-def available_days(db: Session, viewer: User, now: datetime | None = None) -> list[dict]:
+def available_days(db: Session, viewer: User, now: datetime | None = None, *,
+                   staff_move_from: int | None = None) -> list[dict]:
     """Available dates without an artificial rescheduling horizon or N queries."""
-    from sqlalchemy import select
-
     now = now or utcnow()
-    pol = _policy(db)
-    active = None if _is_staff(viewer) else repo.active_booking_of(db, viewer.id)
-    if active and now > policy_mod.change_deadline(active.slot.start_at, pol):
-        return []
     query = select(Slot.start_at, Slot.end_at).where(
-        Slot.status == "open", Slot.booked_count < Slot.capacity, Slot.start_at > now,
-        Slot.start_at >= now + timedelta(minutes=pol.booking_deadline_minutes))
-    if active is None:
-        query = query.where(Slot.start_at <= now + timedelta(days=pol.booking_window_days))
+        Slot.status == "open", Slot.booked_count < Slot.capacity, Slot.start_at > now)
+    if staff_move_from is not None:
+        if not _is_staff(viewer):
+            raise Forbidden("교수자·관리자만 일정 조정용 날짜를 조회할 수 있습니다.")
+        query = query.where(Slot.id != staff_move_from)
     else:
-        query = query.where(Slot.id != active.slot_id)
+        pol = _policy(db)
+        active = None if _is_staff(viewer) else repo.active_booking_of(db, viewer.id)
+        if active and now > policy_mod.change_deadline(active.slot.start_at, pol):
+            return []
+        query = query.where(Slot.start_at >= now + timedelta(minutes=pol.booking_deadline_minutes))
+        if active is None:
+            query = query.where(Slot.start_at <= now + timedelta(days=pol.booking_window_days))
+        else:
+            query = query.where(Slot.id != active.slot_id)
     counts: dict[str, int] = {}
     for start_at, end_at in db.execute(query):
         if touches_weekend(start_at, end_at):

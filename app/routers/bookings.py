@@ -34,6 +34,8 @@ from app.schemas.bookings import (
     StudentChoice,
     StudentChoices,
     StudentSearchIn,
+    StudentUpdate,
+    StudentUpdateReview,
 )
 from app.schemas.inputs import DbInt, DbText
 from app.services import booking_service as svc
@@ -83,8 +85,10 @@ def booking_policy(p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = D
 
 # ── 상담 시간 ──
 @router.get("/slots/available-days")
-def available_days(p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
-    return svc.available_days(db, p.user)
+def available_days(staff_move_from: DbInt | None = Query(None, gt=0),
+                   p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
+    """예약 가능 날짜별 시간 수. 교수자·관리자는 일정 조정 시 원래 시간 ID를 제외할 수 있다."""
+    return svc.available_days(db, p.user, staff_move_from=staff_move_from)
 
 
 @router.get("/slots", response_model=list[SlotOut])
@@ -261,10 +265,12 @@ def delete_empty_slot(slot_id: DbInt, p: Principal = Depends(require(P.SLOT_MANA
     svc.delete_empty_cancelled_slot(db, p.user, slot_id)
 
 
-@router.get("/bookings/{booking_id}/updates")
-def student_updates(booking_id: DbInt, p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
+@router.get("/bookings/{booking_id}/updates", response_model=StudentUpdateReview | list[StudentUpdate])
+def student_updates(booking_id: DbInt, include_current: bool = False,
+                    p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
+    """본인에게 표시할 변경 내역과 선택적으로 같은 시점의 상담 시각·장소·상태를 조회한다."""
     from app.services.student_updates import detail
-    return detail(db, p.user.id, booking_id)
+    return detail(db, p.user.id, booking_id, include_current=include_current)
 
 
 @router.post("/bookings/{booking_id}/updates/{event_id}/read", status_code=204)

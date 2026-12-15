@@ -610,13 +610,45 @@
      "bookings"
     ],
     "summary": "Available Days",
+    "description": "예약 가능 날짜별 시간 수. 교수자·관리자는 일정 조정 시 원래 시간 ID를 제외할 수 있다.",
     "operationId": "available_days_api_slots_available_days_get",
+    "parameters": [
+     {
+      "name": "staff_move_from",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "maximum": 9223372036854775807,
+         "minimum": -9223372036854775808,
+         "exclusiveMinimum": 0
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Staff Move From"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
        }
       }
      }
@@ -1731,6 +1763,7 @@
      "bookings"
     ],
     "summary": "Student Updates",
+    "description": "본인에게 표시할 변경 내역과 선택적으로 같은 시점의 상담 시각·장소·상태를 조회한다.",
     "operationId": "student_updates_api_bookings__booking_id__updates_get",
     "parameters": [
      {
@@ -1743,6 +1776,16 @@
        "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
+     },
+     {
+      "name": "include_current",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Include Current"
+      }
      }
     ],
     "responses": {
@@ -1750,7 +1793,20 @@
       "description": "Successful Response",
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/StudentUpdateReview"
+          },
+          {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/StudentUpdate"
+           }
+          }
+         ],
+         "title": "Response Student Updates Api Bookings  Booking Id  Updates Get"
+        }
        }
       }
      },
@@ -7181,6 +7237,73 @@
     },
     "type": "object",
     "title": "StudentSearchIn"
+   },
+   "StudentUpdate": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "action": {
+      "type": "string",
+      "title": "Action"
+     },
+     "detail": {
+      "type": "string",
+      "title": "Detail"
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "action",
+     "detail",
+     "at"
+    ],
+    "title": "StudentUpdate"
+   },
+   "StudentUpdateReview": {
+    "properties": {
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "start_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Start At"
+     },
+     "end_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "End At"
+     },
+     "location": {
+      "type": "string",
+      "title": "Location"
+     },
+     "events": {
+      "items": {
+       "$ref": "#/components/schemas/StudentUpdate"
+      },
+      "type": "array",
+      "title": "Events"
+     }
+    },
+    "type": "object",
+    "required": [
+     "status",
+     "start_at",
+     "end_at",
+     "location",
+     "events"
+    ],
+    "title": "StudentUpdateReview"
    },
    "SubmitIn": {
     "properties": {

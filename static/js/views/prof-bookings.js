@@ -7,6 +7,7 @@ import { staffWeek } from "../components/staff-week.js";
 import { staffToday } from "../components/staff-today.js";
 import { bookingRoster, bookingType } from "../components/booking-roster.js";
 import { bookingActivity, eventLabels } from "../components/booking-activity.js";
+import { reschedule } from "../components/staff-reschedule.js";
 import { noteEditor } from "../components/note-editor.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
 import { clearCalendarCache, get, saveBooking } from "../api.js";
@@ -201,50 +202,6 @@ export async function todayBookings(root) {
     { today: true });
   if (roster.isConnected) detach = stop;
   else stop();
-}
-
-async function reschedule(b) {
-  const day = h("input", { type: "date", value: kstParts(b.slot.start_at).date, min: todayKst() });
-  const slotSelect = select([]);
-  const reason = h("input", { type: "text", maxlength: 500 });
-  const status = h("p", { class: "hint", role: "status" });
-  let version = 0;
-  const load = async () => {
-    const current = ++version;
-    slotSelect.replaceChildren();
-    slotSelect.disabled = true;
-    if (!day.value) { status.textContent = "변경할 날짜를 선택하세요."; return; }
-    status.textContent = "변경할 수 있는 시간을 확인하고 있습니다.";
-    let slots;
-    try { slots = await get(`/api/slots?start=${day.value}&days=1`); }
-    catch (error) { if (version === current) status.textContent = error.message; return; }
-    if (version !== current) return;
-    for (const s of slots.filter((s) => s.id !== b.slot.id && s.status === "open" && s.remaining > 0
-      && s.reason !== "주말 예약 불가" && new Date(s.start_at) > new Date())) {
-      const option = h("option", { value: s.id }, fmtDateTime(s.start_at), s.location ? " · " + s.location : "");
-      if (s.revision) option.dataset.revision = s.revision;
-      slotSelect.append(option);
-    }
-    slotSelect.disabled = !slotSelect.options.length;
-    status.textContent = slotSelect.disabled ? "이 날짜에는 이동할 빈 시간이 없습니다. 다른 날짜를 선택하세요." : "";
-  };
-  day.addEventListener("input", load);
-  await load();
-  const r = await modal("기존 예약 시간 변경", h("div", {},
-    h("p", {}, `변경 전: ${fmtDateTime(b.slot.start_at)}`),
-    h("p", {}, "예약과 상담 내용은 유지하고 시간만 변경합니다. 원하는 날짜를 선택하세요."),
-    field("변경 후 날짜", day), field("변경 후 시간", slotSelect), status, field("사유 (선택)", reason)), [
-    { label: "닫기", value: null },
-    { label: "시간 변경", primary: true, handler: () => {
-      if (slotSelect.disabled || !slotSelect.value) { toast("변경할 시간을 선택하세요", "error"); return false; }
-      return { slot: +slotSelect.value, revision: slotSelect.selectedOptions[0].dataset.revision, reason: reason.value };
-    } },
-  ]);
-  if (!r) return;
-  await saveBooking({
-    new_slot_id: r.slot, expected_slot_id: b.slot.id, expected_new_slot_revision: r.revision, reason: r.reason,
-  }, b.id, "reschedule");
-  toast("기존 예약의 시간을 변경했습니다", "success");
 }
 
 // Only called after server-side inbox ownership and booking permission checks.

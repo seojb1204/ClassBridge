@@ -742,6 +742,11 @@ textarea { line-height: 1.75; }
 .modal:has(.booking-detail) > .modal-actions { flex-shrink: 0; }
 .modal:has(.booking-detail) > .modal-body { min-height: 0; overflow-y: auto; }
 .booking-detail p { margin: .35rem 0; }
+.update-review .panel { padding: .75rem; margin: 0; }
+.update-when { display: flex; flex-wrap: wrap; column-gap: .35rem; justify-content: space-between;
+  font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.update-when span:last-child { white-space: nowrap; }
+.update-review .pre { overflow-wrap: anywhere; }
 
 /* 2026-11-23 UX priority pass: calendar first, readable slots, one registration path. */
 .slot-meta { word-break: keep-all; overflow-wrap: anywhere; }
@@ -898,6 +903,25 @@ tr[hidden] { display: none; }
 .selected-slot { padding: 8px 12px; border-left: 3px solid var(--primary); background: var(--bg);
   overflow-wrap: anywhere; }
 .selected-slot summary { font-size: .9rem; }
+.modal:has(.move-form) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - 32px); }
+.modal:has(.move-form) .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal:has(.move-form) .modal-actions { flex: none; border-top: 1px solid var(--line); margin-top: .75rem; padding-top: .75rem; }
+.move-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+.move-form :is(.field, input, select) { min-width: 0; max-width: 100%; margin: 0; }
+.move-form :is(.hint, .move-selection, .move-error, .move-days):empty { display: none; }
+.move-error { color: var(--danger); font-weight: 600; }
+.move-selection { padding: .5rem .75rem; border: 1px solid var(--primary); border-radius: var(--radius); }
+.move-days-head { display: flex; align-items: center; justify-content: space-between; font-size: .9rem; font-weight: 600; }
+.move-days-head .link { min-height: 44px; }
+.move-day-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem;
+  max-height: 150px; overflow-y: auto; padding: 3px; }
+.move-day-buttons .btn { display: block; min-width: 0; padding: 5px 2px; font-size: .9rem; }
+.move-day-buttons .btn small { display: block; font-size: .85rem; font-weight: 400; }
+.move-day-buttons .btn[aria-pressed=true] { background: var(--primary-weak); color: var(--primary); border-color: var(--primary); }
+@media (max-width: 420px) {
+  .modal:has(.move-form) { padding: 14px; }
+  .modal:has(.move-form) .modal-actions .primary { flex-grow: 1; }
+}
 .modal:has(.slot-edit) { display: flex; flex-direction: column; overflow: hidden; }
 .modal:has(.slot-edit) > .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .modal:has(.slot-edit) > .modal-actions { flex: none; }
