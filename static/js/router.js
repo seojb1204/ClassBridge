@@ -1,10 +1,19 @@
-// 해시 라우터. 각 라우트는 필요한 권한을 선언하고, 권한 없으면 홈으로 보낸다(표시 목적).
+// 해시 라우터. 화면 접근성만 제어한다. API 권한은 서버에서도 검사한다.
 import { can } from "./state.js";
 import { h, mount } from "./ui.js";
 
 const routes = [];
 let resolution = 0;
 let renderedPath = null;
+
+// Avoid identifying information (ticket titles, consultation notes) in tab history.
+const titles = {
+  "/slots/new": "일정 등록", "/bookings/today": "오늘의 예약",
+  "/surveys/take/:id": "설문 참여", "/surveys/edit/:id": "설문 편집", "/surveys/results/:id": "설문 결과",
+  "/help": "도움말 · 문의", "/help/new": "문의 작성", "/help/mine": "내 문의", "/help/tickets/:id": "문의 내용",
+  "/help/inbox": "개발자 문의함", "/help/inbox/:id": "문의 관리",
+  "/personal": "개인 설정", "/inbox": "내 알림", "/inbox/:id": "알림 상세",
+};
 
 export function route(pattern, perm, render, navLabel) {
   const keys = [];
@@ -18,42 +27,69 @@ export function navItems() {
 
 export function go(path) { location.hash = "#" + path; }
 
+function lookup(path) {
+  for (const r of routes) {
+    const match = path.match(r.re);
+    if (!match) continue;
+    // All generated route parameters use an ASCII alphabet. Decode neither
+    // incomplete escape sequences nor separators into the subsequent API path.
+    const params = Object.fromEntries(r.keys.map((key, i) => [key, match[i + 1]]));
+    if (params.id && !(r.pattern === "/surveys/edit/:id" && params.id === "new") &&
+        (!/^[1-9]\d{0,9}$/.test(params.id) || +params.id > 2147483647)) return null;
+    if (params.token && !/^[A-Za-z0-9_-]{32}$/.test(params.token)) return null;
+    return { r, params };
+  }
+  return null;
+}
+
+function selectSection(path) {
+  const section = "/" + path.split("/")[1];
+  document.querySelectorAll("#nav a, #mobile-tabs a, #userbox a").forEach(link => {
+    const active = link.getAttribute("href") === "#" + section;
+    link.classList.toggle("active", active);
+    if (active) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  document.querySelectorAll("#nav .nav-group").forEach(group => {
+    group.querySelector("summary").classList.toggle("active", !!group.querySelector("a.active"));
+  });
+}
+
 export async function resolve() {
   const path = location.hash.replace(/^#/, "") || "/";
   const version = ++resolution;
-  // Give each navigation its own mount target. A late response from the previous
-  // route may finish rendering, but must never replace the current screen.
-  const previousView = document.getElementById("view");
-  const view = previousView.cloneNode(false);
+  // Each navigation has its own mount target. Older requests may complete out of order.
+  const previous = document.getElementById("view");
+  const view = previous.cloneNode(false);
   view.classList.remove("minimal-timetable");
-  previousView.replaceWith(view);
-  document.body.dataset.ready = ""; // 렌더링 완료 표시 (접근성·E2E 대기용)
-  for (const r of routes) {
-    const m = path.match(r.re);
-    if (!m) continue;
-    if (r.perm && !can(r.perm)) {
-      mount(view, h("p", { class: "empty" }, "접근 권한이 없는 화면입니다."));
-      return;
-    }
-    const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
-    document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("active", a.getAttribute("href") === `#${r.pattern}`));
-    document.querySelectorAll("#nav .nav-group").forEach(group => {
-      group.querySelector("summary").classList.toggle("active", !!group.querySelector("a.active"));
-    });
-    mount(view, h("p", { class: "loading" }, "불러오는 중…"));
+  previous.replaceWith(view);
+  document.body.dataset.ready = "";
+  const match = lookup(path);
+  const allowed = match && (!match.r.perm || can(match.r.perm));
+  selectSection(allowed ? path : "/");
+  if (!allowed) {
+    document.title = "화면 안내 · ClassBridge";
+    mount(view, h("p", { class: "error-box", role: "alert" }, match
+      ? "접근 권한이 없는 화면입니다." : "화면을 찾을 수 없습니다. 링크가 정확한지 확인해 주세요."),
+      h("a", { class: "btn", href: "#/" }, "첫 화면으로"));
+  } else {
+    const { r, params } = match;
+    const label = r.navLabel || titles[r.pattern];
+    document.title = label ? label + " · ClassBridge" : "ClassBridge";
+    mount(view, h("p", { class: "loading", role: "status" }, "불러오는 중…"));
     try {
       await r.render(view, params);
     } catch (e) {
-      mount(view, h("p", { class: "error-box" }, e.message || "오류가 발생했습니다"),
-        h("button", { class: "btn", onclick: () => resolve() }, "다시 시도"));
+      mount(view, h("p", { class: "error-box", role: "alert" }, e.message || "오류가 발생했습니다"),
+        h("div", { class: "actions" },
+          h("button", { class: "btn", onclick: () => resolve() }, "다시 시도"),
+          h("a", { class: "btn", href: "#/" }, "첫 화면으로")));
     }
-    if (version !== resolution || !view.isConnected) return;
-    if (!view.contains(document.activeElement)) view.focus({ preventScroll: true });
-    // New destinations start at their heading; in-page calendar redraws keep scroll.
-    if (renderedPath !== path) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
-    renderedPath = path;
-    if ((location.hash.replace(/^#/, "") || "/") === path) document.body.dataset.ready = path;
-    return;
   }
-  go("/");
+  if (version !== resolution || !view.isConnected || (location.hash.replace(/^#/, "") || "/") !== path) return;
+  if (!view.contains(document.activeElement)) view.focus({ preventScroll: true });
+  // New destinations start at their heading; in-page calendar redraws keep scroll.
+  if (renderedPath !== path) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  renderedPath = path;
+  document.body.dataset.ready = path;
 }

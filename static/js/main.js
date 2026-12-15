@@ -1,7 +1,7 @@
 import { inboxBell } from "./components/inbox-bell.js";
 import { navIcon } from "./components/nav-icon.js";
 import { personalAlerts, pushButton } from "./push.js";
-import { initializePwa, installButton, isStandalone } from "./pwa.js";
+import { initializePwa, installButton } from "./pwa.js";
 // 앱 시작점: 로그인 확인 → 메뉴 구성 → 라우터 시작
 import { ApiError, get } from "./api.js";
 import { bindSession, logout } from "./session.js";
@@ -23,8 +23,8 @@ import * as support from "./views/support.js";
 import * as inbox from "./views/inbox.js";
 
 function home(root) {
-  if (can("slot:manage")) return go("/slots");
-  if (can("booking:self")) return go("/booking");
+  if (can("slot:manage")) return location.replace("#/slots");
+  if (can("booking:self")) return location.replace("#/booking");
   mount(root, h("p", {}, "환영합니다."));
 }
 
@@ -47,10 +47,7 @@ function registerRoutes() {
   if (feature("surveys")) {
     route("/surveys", null, surveys.renderList, "설문");
     // Restart in the public-only entry point, without reading the login session.
-    route("/surveys/public/:token", null, (_root, { token }) => {
-      if (/^[A-Za-z0-9_-]{32}$/.test(token)) location.reload();
-      else go("/surveys");
-    });
+    route("/surveys/public/:token", null, () => location.reload());
     route("/surveys/take/:id", "survey:respond", surveys.renderTake);
     route("/surveys/edit/:id", "survey:manage", editor.render);
     route("/surveys/results/:id", "survey:results", surveys.renderResults);
@@ -99,13 +96,6 @@ function renderMobileTabs() {
     tabs._heightObserver = new ResizeObserver(() => document.documentElement.style.setProperty("--mobile-tabs-height", `${tabs.getBoundingClientRect().height}px`));
     tabs._heightObserver.observe(tabs);
   }
-  const active = location.hash;
-  tabs.querySelectorAll("a").forEach((a) => {
-    const current = a.getAttribute("href") === active || (a.getAttribute("href") === "#/slots" && active === "#/slots/new") ||
-      (a.getAttribute("href") === "#/bookings" && active === "#/bookings/today");
-    a.classList.toggle("active", current);
-    if (current) a.setAttribute("aria-current", "page");
-  });
 }
 
 function renderChrome() {
@@ -179,11 +169,15 @@ function renderChrome() {
 
 async function start() {
   const view = document.getElementById("view");
-  const publicSurvey = location.hash.match(/^#\/surveys\/public\/([A-Za-z0-9_-]{32})$/);
-  if (publicSurvey) {
+  if (/^#\/surveys\/public(?:\/|$)/.test(location.hash)) {
+    const publicSurvey = location.hash.match(/^#\/surveys\/public\/([A-Za-z0-9_-]{32})$/);
     document.getElementById("mobile-tabs").hidden = true;
-    await surveys.renderPublic(view, publicSurvey[1]);
+    document.title = "익명 설문 · ClassBridge";
     window.addEventListener("hashchange", () => location.reload());
+    if (publicSurvey) await surveys.renderPublic(view, publicSurvey[1]);
+    else mount(view, h("p", { class: "error-box", role: "alert" },
+      "설문 링크가 올바르지 않습니다. 전체 링크를 다시 열거나 교수자에게 문의해 주세요."),
+    h("a", { class: "btn", href: "#/" }, "첫 화면으로"));
     return;
   }
   const reason = history.state?.signedOut;

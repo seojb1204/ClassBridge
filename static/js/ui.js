@@ -91,7 +91,7 @@ export function modal(title, body, actions, { closeOnBack = false, beforeClose =
     };
     const handleNavigation = () => { if (!pending) finish(null); };
     const focusables = () => [...box.querySelectorAll(
-      'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      'button:not([disabled]), a[href], summary, input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     )].filter((el) => el.getClientRects().length > 0);
     const handleKeys = (event) => {
       if (closed) return;
