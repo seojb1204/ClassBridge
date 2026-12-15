@@ -8,7 +8,7 @@ import { availableDaysPanel, loadAvailableDays } from "../components/available-d
 import { parseDate, parseSchedule, parseTime, timeLabel } from "../schedule-input.js";
 // 교수자·관리자: 등록된 상담 시간으로 예약 가능 여부 관리
 import { del, calendarGet as get, clearCalendarCache, patch, post } from "../api.js";
-import { announcementPanel, loadAnnouncement } from "../components/announcement.js";
+import { watchRefresh } from "../live-refresh.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, weekNav } from "../components/week-calendar.js";
 import { addDays, fmtDateTime, isoToKstInput, kstInputToIso, kstParts, mondayOf, todayKst } from "../time.js";
 import { busy, confirmAction, errorToast, field, h, modal, mount, promptText, select, toast } from "../ui.js";
@@ -16,8 +16,6 @@ import { busy, confirmAction, errorToast, field, h, modal, mount, promptText, se
 let weekStart = null;
 let selectedDay = null;
 let mobileView = "week";
-// Phones open with the calendar on the first screen; PC keeps the panel open.
-let supportOpen = null;
 let detach = null;
 let drawVersion = 0;
 let showForm = null;
@@ -45,12 +43,13 @@ export async function renderRegistration(root) {
     location.hash = "#/slots";
   };
   const lecture = lectureCreateForm(value => saved(value.date), seed);
-  const booking = staffBookingForm(value => saved(kstParts(value.slot.start_at).date), seed);
+  let booking;
   const panel = h("section", {id: "slot-create-panel"});
   const kinds = [["consultation", "상담 시간"], ["lecture", "강의"], ["booking", "예약 등록"]];
   const buttons = kinds.map(([kind, label]) => h("button", {type: "button", class: "btn",
     "aria-pressed": String(registrationKind === kind), onclick: () => choose(kind)}, label));
   const choose = kind => {
+    if (kind === "booking") booking ||= staffBookingForm(value => saved(kstParts(value.slot.start_at).date), seed);
     registrationKind = kind;
     buttons.forEach((button, i) => {
       button.setAttribute("aria-pressed", String(kinds[i][0] === kind));
@@ -101,18 +100,28 @@ export async function render(root) {
   const reveal = revealCreated;
   revealCreated = false;
   await draw(root, reveal);
+  watchRefresh(root, () => {
+    clearCalendarCache();
+    return draw(root);
+  }, () => toast("시간표를 갱신할 수 없습니다. 연결 후 다시 확인하세요.", "error"));
 }
 
 async function draw(root, revealDay = false, registration = false) {
   if (location.hash !== (registration ? "#/slots/new" : "#/slots")) return;
   root.classList.add("minimal-timetable");
   const version = ++drawVersion, path = location.hash;
-  const [slots, announcement, availableDays, lectures, bookings] = await Promise.all([
-    get(`/api/slots?start=${weekStart}&days=7`), loadAnnouncement(), loadAvailableDays(), loadLectures(weekStart), get(`/api/bookings?start=${weekStart}&days=7`),
+  const [slots, lectures, bookings] = await Promise.all([
+    get(`/api/slots?start=${weekStart}&days=7`), loadLectures(weekStart), get(`/api/bookings?start=${weekStart}&days=7`),
   ]);
   if (version !== drawVersion || location.hash !== path) return;
+  const bySlot = new Map();
+  for (const b of bookings) {
+    if (b.status === "cancelled") continue;
+    if (!bySlot.has(b.slot.id)) bySlot.set(b.slot.id, []);
+    bySlot.get(b.slot.id).push(b);
+  }
   const enhanced = slots.map(slot => {
-    const related = bookings.filter(b => b.slot.id === slot.id && b.status !== "cancelled");
+    const related = bySlot.get(slot.id) || [];
     const count = related.filter(b => b.status === "booked").length;
     return { ...slot, bookingCount: count,
       managerState: count ? "reserved" : slot.bookable ? "free" : null,
@@ -122,11 +131,15 @@ async function draw(root, revealDay = false, registration = false) {
     h("div", { class: "page-head slots-head" }, h("h1", {}, "시간표"),
       h("div", { class: "head-actions" },
         h("a", { class: "btn primary schedule-fab", href: "#/slots/new" }, "+ 일정 등록"))),
-    h("details", { class: "calendar-support", open: supportOpen ?? !isMobile(),
-      ontoggle: (e) => { if (e.currentTarget.isConnected) supportOpen = e.currentTarget.open; } },
-      h("summary", {}, "공지 · 예약 가능한 날짜"),
-      announcementPanel(announcement, () => draw(root)),
-      availableDaysPanel(availableDays, (day) => { weekStart = mondayOf(day); selectedDay = day; draw(root, true); })),
+    // The minimal timetable hides this legacy panel. Do not fetch hidden resources.
+    h("details", { class: "calendar-support", ontoggle: async event => {
+      const panel = event.currentTarget;
+      if (!panel.open || panel.querySelector(".available-days")) return;
+      const days = await loadAvailableDays();
+      if (panel.isConnected) panel.append(availableDaysPanel(days, day => {
+        weekStart = mondayOf(day); selectedDay = day; draw(root, true);
+      }));
+    } }, h("summary", {}, "공지 · 예약 가능한 날짜"), h("a", { href: "#/announcement" }, "예약 공지 관리")),
     h("div", { class: "calendar-tools" }, calendarLegend(), isMobile() ? null : refreshButton(root)),
     renderCalendar({ navigation: weekNav(weekStart, (w) => { weekStart = w; selectedDay = w; draw(root); }), weekStart, slots: [...enhanced.filter(s => s.status !== "cancelled"), ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), selectedDay, mobileView: "week", simplified: true,
       dayCountMode: "booked",

@@ -79,7 +79,7 @@ async function draw(root, revealDay = false, background = false) {
   // manual refresh row; the booking guide moves below the calendar.
   const compactList = isMobile() && mobileView === 'list';
   const closed = active?.can_change === false;
-  const previousOpen = [...root.querySelectorAll("details[open]")].map(el => el.className);
+  const previousOpen = [...root.querySelectorAll("details[open]:not(.announcement-panel)")].map(el => el.className);
   const focusId = background && root.contains(document.activeElement) ? document.activeElement.dataset.slotId : null;
   const dates = availableDaysPanel(availableDays, (day) => { weekStart = mondayOf(day); selectedDay = day; draw(root, true); });
   mount(root,
@@ -88,7 +88,7 @@ async function draw(root, revealDay = false, background = false) {
     pendingDraft.has(root) ? h("div", { class: "notice booking-draft", role: "status", tabindex: -1 },
       h("span", {}, "다른 시간을 선택하면 입력한 내용을 이어서 쓸 수 있습니다."),
       h("button", { class: "btn small", onclick: () => { pendingDraft.delete(root); draw(root); } }, "입력 지우기")) : null,
-    announcementPanel(announcement),
+    announcementPanel(announcement, root.querySelector(".announcement-panel")),
     active ? h("div", { class: "notice booking-active", role: "status", tabindex: -1 },
       h("div", { class: "booking-confirmed" }, h("strong", {}, "예약 확정 · ", fmtDateTimeRange(active.slot.start_at, active.slot.end_at)),
         h("a", { href: "#/my-bookings" }, "예약 내역")),
@@ -97,14 +97,14 @@ async function draw(root, revealDay = false, background = false) {
     compactList || closed ? null : dates,
     compactList ? null : calendarLegend(true),
     renderCalendar({ navigation: weekNav(weekStart, (w) => { weekStart = w; selectedDay = w; draw(root); }),
-      studentBooking: true, changesClosed: closed, weekStart,
+      studentBooking: true, changesClosed: closed, noAvailability: availableDays?.length === 0, weekStart,
       slots: [...slots, ...lectures].sort((a, b) => a.start_at.localeCompare(b.start_at)), selectedDay, mobileView,
       onTimeSelect: () => toast("이 시간에는 예약 가능한 상담이 없습니다. 등록된 상담 시간을 선택해 주세요."),
       onWeekChange: (w) => { weekStart = w; selectedDay = w; return draw(root); },
       onViewChange: (mode) => { mobileView = mode; savePreference("student-calendar-view", mode); draw(root); },
       onDay: (d) => { selectedDay = d; draw(root, true); },
       onSlot: (s) => openSlot(root, s, active, policy) }),
-    compactList && !closed ? (availableDays?.length
+    compactList && !closed && availableDays?.length !== 0 ? (availableDays?.length
       ? h("details", {class: "other-available-days"}, h("summary", {}, "다른 예약 가능 날짜"), dates)
       : dates) : null,
     h("details", { class: "booking-guide" }, h("summary", {}, "예약 방법·마감 시간"),

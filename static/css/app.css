@@ -887,6 +887,14 @@ body:has(.registration-sheet) { overflow: hidden; }
 .booking .booking-deadline.closed { background: var(--danger-weak); }
 .booking .badge { width: fit-content; }
 .note-comparison, .card.booking { overflow-wrap: anywhere; }
+.announcement-workspace { display: grid; gap: 1rem; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
+.announcement-workspace > *, .announcement-panel { min-width: 0; overflow-wrap: anywhere; }
+.announcement-workspace .announcement-panel { padding: 12px; }
+.announcement-workspace .announcement-body { white-space: pre-wrap; }
+.announcement-edit .hint { color: var(--muted); }
+.announcement-edit .btn.primary { min-width: 144px; }
+.announcement-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.save-status { color: var(--mine); font-size: .875rem; }
 .refresh-status .btn { margin-top: 8px; }
 @media (max-width: 720px) {
   .backdrop:has(.student-booking-form) { padding: 8px; }

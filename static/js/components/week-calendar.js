@@ -426,8 +426,10 @@ function renderDaily(o, byDay) {
       o.extra ? o.extra(s) : null);
   const primary = o.studentBooking ? list.filter(s => s.bookable || s.mine) : list;
   const other = o.studentBooking ? list.filter(s => !s.bookable && !s.mine) : [];
+  const noAvailability = "현재 예약 가능한 상담 시간이 없습니다. 새 시간이 등록되면 이곳에서 확인할 수 있습니다.";
   const cards = h("div", {class: "cards"}, primary.map(card),
-    o.studentBooking && !primary.length && !o.changesClosed ? h("p", {class: "notice"}, "이 날은 예약 가능한 상담이 없습니다. 다른 날짜를 선택해 주세요.") : null,
+    o.studentBooking && !primary.length && !o.changesClosed ? h("p", {class: "notice"},
+      o.noAvailability ? noAvailability : "이 날은 예약 가능한 상담이 없습니다. 다른 날짜를 선택해 주세요.") : null,
     other.length ? h("details", {class: "other-events"}, h("summary", {}, `다른 일정 보기 ${other.length}건`), h("div", {class: "cards"}, other.map(card))) : null);
   return h("div", { class: "daily" },
     h("p", { class: "day-count-hint hint" }, o.dayCountMode === "booked"
@@ -436,7 +438,8 @@ function renderDaily(o, byDay) {
     h("h3", { class: "daily-title", tabindex: "-1" }, `${fmtDate(sel)} · 일정`),
     o.mobileListOnly || o.hideViewToggle ? null : toggle,
     list.length ? (mode === "timeline" ? renderDailyTimeline(o, list, sel) : cards)
-      : h("p", { class: "empty" }, o.changesClosed ? "이 날은 등록된 일정이 없습니다." : "이 날은 등록된 일정이 없습니다. 다른 날짜를 선택해 주세요."));
+      : h("p", { class: "empty" }, o.changesClosed ? "이 날은 등록된 일정이 없습니다."
+        : o.noAvailability ? noAvailability : "이 날은 등록된 일정이 없습니다. 다른 날짜를 선택해 주세요."));
 }
 
 // On narrow screens display one day on a true time axis instead of squeezing

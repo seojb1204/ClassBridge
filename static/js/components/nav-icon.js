@@ -1,4 +1,5 @@
 const paths = {
+  "/announcement": "M3 10h4l12-5v14L7 14H3z M7 10v4l2 6h3l-2-5 M22 10v4",
   "/help": "M3 4h18v13H9l-6 4z M10 8a2 2 0 1 1 3 2l-1 1 M12 14h.01",
   "/personal": "M4 6h16 M4 12h16 M4 18h16 M8 3v6 M16 9v6 M10 15v6",
   "/inbox": "M6 8a6 6 0 0 1 12 0v6l2 3H4l2-3z M10 21h4",

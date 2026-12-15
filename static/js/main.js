@@ -9,6 +9,7 @@ import { go, navItems, resolve, route } from "./router.js";
 import { can, feature, state } from "./state.js";
 import { h, mount } from "./ui.js";
 import * as admin from "./views/admin.js";
+import * as announcement from "./views/announcement.js";
 import * as login from "./views/login.js";
 import * as myBookings from "./views/my-bookings.js";
 import * as profBookings from "./views/prof-bookings.js";
@@ -41,6 +42,7 @@ function registerRoutes() {
   route("/slots", "slot:manage", profSlots.render, "시간표");
   route("/slots/new", "slot:manage", profSlots.renderRegistration);
   route("/bookings", "booking:manage", profBookings.render, "예약 관리");
+  route("/announcement", "announcement:manage", announcement.render, "예약 공지 관리");
   route("/staff/insights", "booking:manage", staffInsights.render, "상담 기록·통계");
   if (feature("surveys")) {
     route("/surveys", null, surveys.renderList, "설문");
@@ -112,7 +114,7 @@ function renderChrome() {
   const link = (r) => h("a", { class: (["/slots", "/bookings", "/inbox", "/booking", "/my-bookings", ...(!can("slot:manage") ? ["/surveys"] : [])].includes(r.pattern) ? "bottom-tab-duplicate" : ""), href: `#${r.pattern}` }, navIcon(r.pattern), h("span", {}, r.navLabel));
   if (can("slot:manage")) {
     const groups = [
-      ["예약 관리", ["/slots", "/bookings"]],
+      ["예약 관리", ["/slots", "/bookings", "/announcement"]],
       ["상담 기록·알림", ["/staff/insights", "/inbox"]],
       ["설문·건의", ["/surveys", "/suggestions"]],
       ["관리", ["/admin/users", "/admin/settings", "/admin/audit"]],
