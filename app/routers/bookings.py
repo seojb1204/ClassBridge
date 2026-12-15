@@ -124,8 +124,9 @@ def cancel_slot(slot_id: int, body: SlotCancelIn, p: Principal = Depends(require
 # ── 예약 (학생 본인) ──
 @router.get("/bookings/mine", response_model=list[MyBookingOut])
 def my_bookings(p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
-    from app.services.student_updates import summary
-    return [MyBookingOut.model_validate(b).model_copy(update=summary(db, b)) for b in svc.my_bookings(db, p.user)]
+    return [MyBookingOut.model_validate(b).model_copy(update={
+        "latest_update_id": latest, "unread_update": latest > b.student_seen_event_id,
+    }) for b, latest in svc.my_bookings(db, p.user)]
 
 
 @router.post("/bookings", status_code=201)

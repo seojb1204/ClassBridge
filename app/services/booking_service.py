@@ -25,6 +25,7 @@ from app.repositories import audit as audit_repo
 from app.repositories import bookings as repo
 from app.repositories import users as users_repo
 from app.services import booking_policy as policy_mod
+from app.services import student_updates
 from app.services.booking_policy import Policy
 from app.services.calendar_policy import ensure_weekday, touches_weekend
 from app.services.lecture_policy import lecture_overlap, lock_calendar
@@ -120,8 +121,8 @@ def list_slots_for(db: Session, viewer: User, start: datetime, end: datetime,
     return views
 
 
-def my_bookings(db: Session, student: User) -> list[Booking]:
-    return repo.bookings_of_student(db, student.id)
+def my_bookings(db: Session, student: User) -> list[tuple[Booking, int]]:
+    return repo.bookings_of_student(db, student.id, student_updates.ACTIONS)
 
 
 def search_bookings(db: Session, start: datetime | None, end: datetime | None, status: str | None):
@@ -182,31 +183,23 @@ def _planned_blocks(db: Session, spec: SlotSpec, now: datetime) -> list[tuple[da
     return blocks
 
 
-def _overlapping_by_id(db: Session, blocks: list[tuple[datetime, datetime]]) -> dict[int, Slot]:
-    conflicts: dict[int, Slot] = {}
-    for st, en in blocks:
-        for existing in repo.overlapping_open_slots(db, st, en):
-            conflicts[existing.id] = existing
-    return conflicts
-
-
 def preview_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None = None) -> dict:
     if not _is_staff(actor):
         raise Forbidden("상담 시간 관리 권한이 없습니다")
     blocks = _planned_blocks(db, spec, now or utcnow())
-    conflicts = _overlapping_by_id(db, blocks)
-    protected = sorted(s.id for s in conflicts.values() if s.booked_count > 0)
+    conflicts = repo.overlapping_blocks(db, blocks)
+    protected = [s.id for s in conflicts if s.booked_count > 0]
     return {
         "created": len(blocks),
         "replaced": len(conflicts),
-        "overlap_ids": sorted(conflicts),
+        "overlap_ids": [s.id for s in conflicts],
         "protected_ids": protected,
         "planned_slots": [{"start_at":start.isoformat(), "end_at":end.isoformat()}
                           for start, end in blocks],
         "conflicting_slots": [
             {"id": row.id, "start_at": row.start_at.isoformat(),
              "end_at": row.end_at.isoformat(), "booked_count": row.booked_count}
-            for row in sorted(conflicts.values(), key=lambda item: item.start_at)
+            for row in sorted(conflicts, key=lambda item: item.start_at)
         ],
         "skipped_blackout_days": [],  # Legacy response key; availability now depends only on slots.
     }
@@ -221,19 +214,16 @@ def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,
     """
     if not _is_staff(actor):
         raise Forbidden("상담 시간 관리 권한이 없습니다")
-    now = now or utcnow()
-    blocks = _planned_blocks(db, spec, now)
     expected = sorted(set(expected_overlap_ids))
 
     def work():
         # Lock old rows in stable order and re-check within the transaction.
-        conflicts = _overlapping_by_id(db, blocks)
-        if sorted(conflicts) != expected:
+        blocks = _planned_blocks(db, spec, now or utcnow())
+        rows = repo.overlapping_blocks(db, blocks, lock=True)
+        if [row.id for row in rows] != expected:
             raise Conflict("상담 시간이 변경됐습니다. 미리보기를 다시 확인하세요",
                            code="slot_preview_stale")
-        rows = [repo.get_slot(db, slot_id, lock=True) for slot_id in expected]
-        if any(row is None or row.status != "open" or row.booked_count > 0
-               or repo.active_bookings_for_slot(db, row.id) for row in rows):
+        if any(row.booked_count > 0 for row in rows) or repo.has_active_bookings(db, expected):
             raise Conflict("이미 예약된 상담은 자동 교체할 수 없습니다", code="slot_has_bookings")
         for row in rows:
             row.status = "cancelled"
@@ -256,17 +246,15 @@ def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,
 
 
 def create_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None = None) -> dict:
-    now = now or utcnow()
-    blocks = _planned_blocks(db, spec, now)
-    conflicts = []
-    for st, en in blocks:
-        for other in repo.overlapping_open_slots(db, st, en):
-            conflicts.append({"start_at": st.isoformat(), "existing_slot_id": other.id})
-    if conflicts:
-        raise Conflict(f"기존 상담 시간과 겹치는 시간이 {len(conflicts)}개 있습니다", code="slot_overlap")
-    series = uuid.uuid4().hex if len(blocks) > 1 else None
+    if not _is_staff(actor):
+        raise Forbidden("상담 시간 관리 권한이 없습니다")
 
     def work():
+        blocks = _planned_blocks(db, spec, now or utcnow())
+        conflicts = repo.overlapping_blocks(db, blocks)
+        if conflicts:
+            raise Conflict(f"기존 상담 시간 {len(conflicts)}개와 겹칩니다", code="slot_overlap")
+        series = uuid.uuid4().hex if len(blocks) > 1 else None
         created = []
         for st, en in blocks:
             s = Slot(start_at=st, end_at=en, kind=spec.kind, capacity=spec.capacity,

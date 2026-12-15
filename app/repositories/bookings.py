@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import and_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.orm import Session, defer
 
 from app.models import AuditLog, Booking, BookingEvent, Slot, User
 
@@ -12,7 +12,7 @@ from app.models import AuditLog, Booking, BookingEvent, Slot, User
 def get_slot(db: Session, slot_id: int, lock: bool = False) -> Slot | None:
     stmt = select(Slot).where(Slot.id == slot_id)
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return db.execute(stmt).scalar_one_or_none()
 
 
@@ -28,6 +28,30 @@ def overlapping_open_slots(db: Session, start: datetime, end: datetime, exclude_
     if exclude_id is not None:
         stmt = stmt.where(Slot.id != exclude_id)
     return list(db.execute(stmt).scalars())
+
+
+def overlapping_blocks(db: Session, blocks: list[tuple[datetime, datetime]], *, lock: bool = False) -> list[Slot]:
+    """One query for the sorted plan (max 300). Merge touching blocks, never breaks."""
+    if not blocks:
+        return []
+    ranges = [blocks[0]]
+    for start, end in blocks[1:]:
+        if ranges[-1][1] == start:
+            ranges[-1] = (ranges[-1][0], end)
+        else:
+            ranges.append((start, end))
+    overlaps = or_(*(and_(Slot.start_at < end, Slot.end_at > start) for start, end in ranges))
+    stmt = select(Slot).where(Slot.status == "open", overlaps).order_by(Slot.id)
+    if lock:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return list(db.scalars(stmt))
+
+
+def has_active_bookings(db: Session, slot_ids: list[int]) -> bool:
+    if not slot_ids:
+        return False
+    return db.scalar(select(Booking.id).where(
+        Booking.slot_id.in_(slot_ids), Booking.status == "booked").limit(1)) is not None
 
 
 def try_take_seat(db: Session, slot_id: int) -> bool:
@@ -52,20 +76,27 @@ def release_seat(db: Session, slot_id: int) -> None:
 def get_booking(db: Session, booking_id: int, lock: bool = False) -> Booking | None:
     stmt = select(Booking).where(Booking.id == booking_id)
     if lock:
-        stmt = stmt.with_for_update(of=Booking)
+        stmt = stmt.with_for_update(of=Booking).execution_options(populate_existing=True)
     return db.execute(stmt).unique().scalar_one_or_none()
 
 
 def active_booking_of(db: Session, student_id: int) -> Booking | None:
     return db.execute(
-        select(Booking).where(Booking.student_id == student_id, Booking.status == "booked")
+        select(Booking).options(defer(Booking.professor_note))
+        .where(Booking.student_id == student_id, Booking.status == "booked")
     ).unique().scalar_one_or_none()
 
 
-def bookings_of_student(db: Session, student_id: int) -> list[Booking]:
-    return list(db.execute(
-        select(Booking).where(Booking.student_id == student_id).order_by(Booking.created_at.desc())
-    ).unique().scalars())
+def bookings_of_student(db: Session, student_id: int, actions: tuple[str, ...]) -> list[tuple[Booking, int]]:
+    # One snapshot of the booking and latest public event. The correlated lookup
+    # uses booking_events.booking_id; it never loads event text or private notes.
+    latest = select(func.max(BookingEvent.id)).where(
+        BookingEvent.booking_id == Booking.id, BookingEvent.action.in_(actions),
+        BookingEvent.actor_id != student_id).scalar_subquery()
+    rows = db.execute(select(Booking, latest).options(defer(Booking.professor_note))
+                      .where(Booking.student_id == student_id)
+                      .order_by(Booking.created_at.desc(), Booking.id.desc()))
+    return [(booking, event_id or 0) for booking, event_id in rows]
 
 
 def active_bookings_for_slot(db: Session, slot_id: int) -> list[Booking]:
