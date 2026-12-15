@@ -68,7 +68,7 @@ function item(root, b) {
     bookingDeadline(b),
     b.unread_update ? badge(b.status === "cancelled" ? "취소됨 · 미확인" : "변경됨 · 미확인", "new") : null,
     b.latest_update_id ? h("button", { class: "btn", onclick: () => showUpdates(root, b).catch(errorToast) }, "변경 내용 확인") : null,
-    b.slot.note ? h("p", { class: "muted" }, `상담 안내: ${b.slot.note}`) : null,
+    b.slot.note ? h("p", { class: "pre student-instructions" }, b.slot.note) : null,
     b.topic ? h("p", {}, b.topic) : null,
     b.cancel_reason ? h("p", { class: "muted" }, b.cancel_reason === "예약 변경"
       ? "이전 방식으로 변경된 예약의 과거 기록입니다." : `취소 사유: ${b.cancel_reason}`) : null,

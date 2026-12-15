@@ -38,6 +38,7 @@ def check_slot(slot: Slot, expected: str | None) -> None:
                        code="slot_changed")
 
 
-def plan_revision(blocks: list[tuple[datetime, datetime]], conflicts: list[Slot]) -> str:
+def plan_revision(blocks: list[tuple[datetime, datetime]], conflicts: list[Slot], *,
+                  kind: str, capacity: int, location: str, note: str) -> str:
     return _digest([[(s.isoformat(), e.isoformat()) for s, e in blocks],
-                    [slot_revision(slot) for slot in conflicts]])
+                    [slot_revision(slot) for slot in conflicts], kind, capacity, location, note])

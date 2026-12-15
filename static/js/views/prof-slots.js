@@ -216,6 +216,14 @@ function createForm(seed, defaultBreak) {
     applySentence.click();
   });
   const loc = h("input", { type: "text", maxlength: 200, value: "m205", placeholder: "예: m205" });
+  const note = h("textarea", { rows: 2, maxlength: 500, "aria-label": "학생 안내",
+    placeholder: "예: 포트폴리오를 준비해 주세요." });
+  const noteLabel = h("summary", {}, "학생 안내 (선택)");
+  note.addEventListener("input", () => {
+    noteLabel.textContent = note.value.trim() ? "학생 안내 · 입력됨" : "학생 안내 (선택)";
+  });
+  const instructions = h("details", { class: "slot-guidance wide" }, noteLabel,
+    field("학생 안내", note, "새로 등록하는 모든 시간에 공개됩니다. 이름·연락처나 개인 상담 기록을 적지 마세요."));
   const btn = h("button", { class: "btn primary", type: "submit" }, "등록 미리보기");
   const progress = h("div", { class: "registration-error", role: "status" });
   const form = h("form", { class: "grid-form" },
@@ -223,7 +231,7 @@ function createForm(seed, defaultBreak) {
     field("날짜(시작일)", date, "달력에서 날짜를 선택하세요. 주말에는 등록할 수 없습니다."), field("시작", start), field("종료", end),
     field("1회 시간(분)", dur), field("휴식(분)", brk), field("유형", kind), field("정원", cap),
     field("반복 방식", repeat), repeatWeeks, dates.element,
-    field("장소", loc), h("div", { class: "field wide" }, progress, btn));
+    field("장소", loc), instructions, h("div", { class: "field wide" }, progress, btn));
   const current = () => form.isConnected && location.hash === "#/slots/new";
   form.addEventListener("input", () => { edited++; });
   form.addEventListener("change", () => { edited++; });
@@ -241,7 +249,7 @@ function createForm(seed, defaultBreak) {
         start_date: parsed.date, start_time: parsed.start, end_time: parsed.end, duration_minutes: +dur.value,
         break_minutes: brk.value === "" ? null : +brk.value, kind: kind.value, capacity: +cap.value,
         repeat_weeks: repeat.value === "weekly" ? +weeks.value : 1,
-        weekdays: null, location: loc.value, excluded_dates: dates.values(),
+        weekdays: null, location: loc.value, note: note.value.trim(), excluded_dates: dates.values(),
       };
       const version = edited;
       btn.dataset.previewing = "true";
@@ -265,6 +273,8 @@ function createForm(seed, defaultBreak) {
         h("p", {}, `${timeLabel(parsed.start)}~${timeLabel(parsed.end)} · ${spec.duration_minutes}분씩`),
         h("p", {}, spec.kind === "group" ? `단체 상담 · 정원 ${spec.capacity}명` : "개인 상담"),
         h("p", {}, `휴식 ${spec.break_minutes === null ? "기본값" : spec.break_minutes + "분"} · 장소 ${spec.location || "미지정"}`),
+        spec.note ? h("p", { class: "pre student-instructions" },
+          h("strong", {}, "학생에게 공개되는 안내"), "\n", spec.note) : null,
         h("p", {}, h("strong", {}, `생성할 새 상담 ${preview.created}건`),
           preview.replaced ? ` · 겹치는 기존 상담 ${preview.replaced}건` : ""),
         spec.excluded_dates.length ? h("p", { class: "notice" },
@@ -323,7 +333,8 @@ async function editSlot(root, s, bookings) {
     cap.value = kind.value === "individual" ? 1 : Math.max(2, +cap.value);
   });
   const loc = h("input", { type: "text", value: s.location, maxlength: 200 });
-  const note = h("input", { type: "text", value: s.note, maxlength: 500 });
+  const note = h("textarea", { rows: 2, maxlength: 500, "aria-label": "학생 안내" });
+  note.value = s.note || "";
   const booked = s.capacity - s.remaining;
   const startAt = h("input", { type: "datetime-local", value: isoToKstInput(s.start_at), disabled: booked > 0 });
   const endAt = h("input", { type: "datetime-local", value: isoToKstInput(s.end_at), disabled: booked > 0 });
@@ -331,7 +342,8 @@ async function editSlot(root, s, bookings) {
     h("p", {}, h("strong", {}, fmtDateTime(s.start_at)), ` · 예약 ${booked}명`),
     booked ? h("p", { class: "warn" }, "예약자가 있는 상담은 시작·종료 시각을 변경할 수 없습니다.") : null,
     field("시작 시각 (한국시간)", startAt), field("종료 시각 (한국시간)", endAt),
-    field("유형", kind), field("정원", cap), field("장소", loc), field("안내", note)), [
+    field("유형", kind), field("정원", cap), field("장소", loc),
+    field("학생 안내", note, "이 시간을 보는 모든 학생에게 공개됩니다.")), [
     { label: "닫기", value: null },
     { label: "이 시간 취소", danger: true, value: "cancel" },
     { label: "저장", primary: true, handler: async () => {

@@ -72,6 +72,30 @@ def test_stale_slot_and_plan_cannot_override_reviewed_times(clients):
     assert slots_for(student)[1]["location"] == "새 강의실"
 
 
+@pytest.mark.parametrize("replace", [False, True])
+@pytest.mark.parametrize("changed", [
+    {"capacity": 3}, {"location": "다른 장소"}, {"note": "미리 보지 않은 안내"}, {"kind": "individual", "capacity": 1},
+])
+def test_preview_binds_the_public_details_for_all_created_slots(clients, replace, changed):
+    staff = clients["prof"]
+    if replace:
+        make_slots(staff)
+    spec = dict(start_date=str(future_day()), start_time="10:00", end_time="11:00", duration_minutes=30,
+                kind="group", capacity=2, location="자료실", note="상담 전 준비 사항")
+    preview = staff.post("/api/slots/preview", json=spec).json()
+    path = "/api/slots/replace" if replace else "/api/slots"
+    confirmed = {**spec, "expected_plan_revision": preview["plan_revision"]}
+    if replace:
+        confirmed["expected_overlap_ids"] = preview["overlap_ids"]
+    before = slots_for(staff)
+    r = staff.post(path, json={**confirmed, **changed})
+    assert r.status_code == 409 and r.json()["error"] == "slot_preview_stale"
+    assert before == slots_for(staff)
+    assert staff.post(path, json=confirmed).is_success
+    rows = slots_for(clients["s1"])
+    assert len(rows) == 2 and all(row["note"] == spec["note"] and row["capacity"] == 2 for row in rows)
+
+
 def test_force_cancel_checks_actual_people_even_when_the_count_matches(clients):
     staff, first, second = clients["prof"], clients["s1"], clients["s2"]
     slot = make_slots(staff, kind="group", capacity=2)[0]

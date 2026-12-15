@@ -87,7 +87,7 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
       h("p", { class: "muted" }, [b.student_number, b.grade ? `${b.grade}학년` : "", b.student_email].filter(Boolean).join(" · ")),
       h("p", {}, bookingType(b)),
       b.slot.location ? h("p", {}, `장소: ${b.slot.location}`) : null,
-      b.slot.note ? h("p", {}, `상담 안내: ${b.slot.note}`) : null,
+      b.slot.note ? h("p", { class: "pre student-instructions" }, h("strong", {}, "학생 안내"), "\n", b.slot.note) : null,
       h("p", {}, b.topic || "상담 내용 미입력"),
       field("교수자 상담 기록", note), comparison,
       h("p", { class: "muted" }, "교수자·관리자만 볼 수 있습니다. 학업·진로·취업 진행사항만 기록하고 건강·심리 상태 등 민감한 개인정보는 입력하지 마세요.")),

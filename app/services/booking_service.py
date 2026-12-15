@@ -176,6 +176,10 @@ class SlotSpec:
     expected_plan_revision: str | None = None
     excluded_dates: list[date] | None = None
 
+    def revision(self, blocks: list[tuple[datetime, datetime]], conflicts: list[Slot]) -> str:
+        return revisions.plan_revision(blocks, conflicts, kind=self.kind, capacity=self.capacity,
+                                       location=self.location, note=self.note)
+
 
 def _validate_kind_capacity(kind: str, capacity: int) -> None:
     if kind not in ("individual", "group"):
@@ -209,7 +213,7 @@ def preview_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None
     conflicts = repo.overlapping_blocks(db, blocks)
     protected = [s.id for s in conflicts if s.booked_count > 0]
     return {
-        "plan_revision": revisions.plan_revision(blocks, conflicts),
+        "plan_revision": spec.revision(blocks, conflicts),
         "excluded_dates": sorted(set(spec.excluded_dates or [])),
         "created": len(blocks),
         "replaced": len(conflicts),
@@ -227,8 +231,9 @@ def preview_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None
 
 
 def _check_preview(spec: SlotSpec, blocks: list[tuple[datetime, datetime]], conflicts: list[Slot]) -> None:
-    if spec.expected_plan_revision is not None and spec.expected_plan_revision != revisions.plan_revision(blocks, conflicts):
-        raise Conflict("미리보기 이후 일정이 변경됐습니다. 시간을 다시 확인하세요.", code="slot_preview_stale")
+    if spec.expected_plan_revision is not None and spec.expected_plan_revision != spec.revision(blocks, conflicts):
+        raise Conflict("미리보기 이후 일정이나 등록 내용이 바뀌었습니다. 다시 미리보기로 확인하세요.",
+                       code="slot_preview_stale")
 
 
 def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,

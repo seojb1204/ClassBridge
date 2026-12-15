@@ -157,6 +157,8 @@ async function openSlot(root, s, active, policy) {
     const result = await modal("내 상담 예약", h("div", { class: "booking-detail" },
       h("p", {}, h("strong", {}, fmtDateTimeRange(s.start_at, s.end_at))),
       h("p", { class: "muted" }, "예약 확정 · " + (s.kind === "group" ? "단체 상담" : "개인 상담")),
+      s.location ? h("p", {}, "장소 · ", s.location) : null,
+      s.note ? h("p", { class: "pre student-instructions" }, s.note) : null,
       bookingDeadline(active),
       closed ? null : h("p", {}, "이 예약을 취소하시겠습니까?")), [
       { label: "돌아가기", value: null },
@@ -200,7 +202,7 @@ async function openSlot(root, s, active, policy) {
     active ? null : h("strong", {}, fmtDateTimeRange(s.start_at, s.end_at)),
     h("p", { class: "booking-location" },
       s.kind === "group" ? `단체 상담 · 남은 자리 ${s.remaining}` : "개인 상담", s.location ? " · " + s.location : ""),
-    s.note ? h("p", { class: "muted" }, s.note) : null,
+    s.note ? h("p", { class: "pre student-instructions" }, s.note) : null,
     active ? h("div", { class: "notice" },
       h("p", {}, `변경 전: ${fmtDateTimeRange(active.slot.start_at, active.slot.end_at)}`),
       h("p", {}, `변경 후: ${fmtDateTimeRange(s.start_at, s.end_at)}`),
