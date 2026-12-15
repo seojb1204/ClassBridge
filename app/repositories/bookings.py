@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session, contains_eager, defer, load_only
 
 from app.models import AuditLog, Booking, BookingEvent, Slot, User
 
@@ -106,16 +106,33 @@ def active_bookings_for_slot(db: Session, slot_id: int) -> list[Booking]:
 
 
 def search_bookings(db: Session, start: datetime | None, end: datetime | None,
-                    status: str | None) -> list[tuple[Booking, User]]:
-    stmt = select(Booking, User).outerjoin(User, User.id == Booking.student_id).join(Slot, Slot.id == Booking.slot_id)
+                    status: str | None, *, q: str = "", limit: int | None = None,
+                    offset: int = 0) -> tuple[list[tuple[Booking, User | None]], int]:
+    stmt = (select(Booking, User).outerjoin(User, User.id == Booking.student_id)
+            .join(Slot, Slot.id == Booking.slot_id).options(contains_eager(Booking.slot),
+                                                         load_only(User.id, User.name, User.email)))
     if start:
         stmt = stmt.where(Slot.start_at >= start)
     if end:
         stmt = stmt.where(Slot.start_at < end)
     if status:
         stmt = stmt.where(Booking.status == status)
+    if query := q.strip().lower():
+        # Never search notes or topics by accident. Include students who
+        # booked with the professor without linking a Google account.
+        stmt = stmt.where(or_(*(func.lower(col).contains(query, autoescape=True)
+                                for col in (Booking.applicant_name, Booking.student_number, User.name, User.email))))
     stmt = stmt.order_by(Slot.start_at, Booking.id)
-    return [(b, u) for b, u in db.execute(stmt).unique().all()]
+    if limit is None and not offset:
+        rows = [(b, u) for b, u in db.execute(stmt)]
+        return rows, len(rows)
+    page = stmt.add_columns(func.count().over()).limit(limit).offset(offset)
+    rows = db.execute(page).all()
+    total = rows[0][2] if rows else 0
+    if not rows and offset:
+        ids = stmt.with_only_columns(Booking.id).order_by(None).subquery()
+        total = db.scalar(select(func.count()).select_from(ids))
+    return [(b, u) for b, u, _ in rows], total
 
 
 def add_event(db: Session, booking_id: int, actor_id: int, action: str, detail: str = "") -> BookingEvent:

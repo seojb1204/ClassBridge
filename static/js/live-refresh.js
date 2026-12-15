@@ -12,17 +12,21 @@ export function watchRefresh(root, refresh, onError = () => {}, interval = 30000
     running = true;
     try { await refresh(); } catch { onError(); } finally { running = false; }
   }
-  const timer = setInterval(update, interval);
+  // An interval of zero opts into focus / reconnect only (no periodic reads).
+  const timer = interval > 0 ? setInterval(update, interval) : null;
   const changed = () => { if (location.hash !== path) stop(); };
   document.addEventListener('visibilitychange', update);
   window.addEventListener('focus', update);
   window.addEventListener('online', update);
   window.addEventListener('hashchange', changed);
-  stop = () => {
+  const dispose = () => {
     clearInterval(timer);
     document.removeEventListener('visibilitychange', update);
     window.removeEventListener('focus', update);
     window.removeEventListener('online', update);
     window.removeEventListener('hashchange', changed);
+    if (stop === dispose) stop = () => {};
   };
+  stop = dispose;
+  return dispose;
 }

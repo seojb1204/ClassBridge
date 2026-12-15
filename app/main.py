@@ -113,7 +113,8 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
         response = await call_next(request)
         if (request.method not in {"GET", "HEAD", "OPTIONS"}
                 and request.url.path not in {"/api/staff/notes/search", "/api/suggestions/search",
-                                             "/api/suggestions/receipt", "/api/admin/users/search"}):
+                                             "/api/suggestions/receipt", "/api/admin/users/search",
+                                             "/api/bookings/search"}):
             wake = getattr(app.state, "completion_wake", None)
             if wake is not None:
                 wake.set()

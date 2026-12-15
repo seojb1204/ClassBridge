@@ -4,17 +4,17 @@ import { prefetchWeeks } from "../calendar-prefetch.js";
 import { startRegistrationAt } from "./prof-slots.js";
 import { loadLectures, lectureEditor } from "../components/lecture-editor.js";
 import { staffToday } from "../components/staff-today.js";
+import { bookingRoster, bookingType } from "../components/booking-roster.js";
 import { bookingActivity, eventLabels } from "../components/booking-activity.js";
 import { noteEditor } from "../components/note-editor.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
 import { calendarGet, clearCalendarCache, get, post } from "../api.js";
-import { addDays, fmtDateTime, fmtDateTimeRange, fmtTime, kstParts, mondayOf, todayKst } from "../time.js";
-import { isMobile, onLayoutChange, calendarLegend, renderCalendar, weekNav } from "../components/week-calendar.js";
+import { fmtDateTime, fmtDateTimeRange, kstParts, mondayOf, todayKst } from "../time.js";
+import { onLayoutChange, calendarLegend, renderCalendar, weekNav } from "../components/week-calendar.js";
 import {
-  STATUS_LABEL, badge, empty, errorToast, field, h, modal, mount, promptText, select, toast,
+  STATUS_LABEL, badge, errorToast, field, h, modal, mount, promptText, select, toast,
 } from "../ui.js";
 
-let filter = { status: "booked", period: "all" };
 let viewMode = "list";
 let weekStart = null;
 let selectedDay = null;
@@ -182,102 +182,29 @@ export async function render(root) {
   }
   detach?.();
   detach = null;
-  const q = new URLSearchParams();
-  if (filter.period === "future") q.set("from_date", todayKst());
-  if (filter.period === "recent") { q.set("start", addDays(todayKst(), -90)); q.set("days", "91"); }
-  if (filter.status) q.set("status", filter.status);
-  const list = await get(`/api/bookings?${q}`);
-  const status = select([["", "전체"], ["booked", "예약됨"], ["completed", "완료"], ["no_show", "미참석"],
-    ["expired", "기간 종료·결과 미확인"], ["cancelled", "취소됨"]], filter.status);
-  status.setAttribute("aria-label", "예약 상태");
-  const period = select([["all", "전체 기간"], ["future", "오늘 이후"], ["recent", "최근 90일·오늘"]], filter.period);
-  period.setAttribute("aria-label", "기간");
-  const apply = () => { filter = { status: status.value, period: period.value }; render(root); };
-  period.addEventListener("change", apply);
-  status.addEventListener("change", apply);
-  const results = h("div", { class: "table-wrap" });
-  const showList = () => mount(results, isMobile() ? mobileList(root, list) : table(root, list));
-  if (list.length) {
-    showList();
-    detach = onLayoutChange(showList);
-  }
+  const roster = h("section", { "aria-label": "예약 목록" });
+  const summary = () => staffToday(() => roster.dispatchEvent(new Event("refresh")));
+  const panel = h("div", {}, summary());
   mount(root,
     h("div", { class: "page-head" }, h("h1", {}, "예약 관리")),
-    staffToday(),
-    viewSwitcher(root),
-    h("div", { class: "filters" }, field("기간", period), field("상태", status)),
-    h("p", { class: "muted" }, `${period.selectedOptions[0].textContent} · ${filter.status === "booked" ? "현재 예약 " : ""}${list.length}건 (한국시간)`),
-    list.length ? results : empty("해당 조건의 예약이 없습니다."));
+    panel, viewSwitcher(root), roster);
+  const stop = await bookingRoster(roster, (b, refresh) => showStaffSlot(root, b.slot, [b], false, refresh),
+    { changed: () => mount(panel, summary()) });
+  if (roster.isConnected) detach = stop;
+  else stop();
 }
 
 export async function todayBookings(root) {
-  const list = await get(`/api/bookings?start=${todayKst()}&days=1&status=booked`);
-  mount(root, h("h1", {}, "오늘 상담 일정"), h("a", {class: "btn", href: "#/bookings"}, "전체 예약 관리"),
-    list.length ? mobileList(root, list) : empty("오늘 예약이 없습니다."));
-}
-
-function mobileList(root, list) {
-  const cards = h("div", { class: "cards mobile-bookings" });
-  const clocks = [];
-  for (const b of list) {
-    const time = h("small", { class: "muted" });
-    if (b.status === "booked") clocks.push({ start: b.slot.start_at, time });
-    const summary = h("summary", {},
-      h("strong", {}, b.applicant_name || b.student_name, " · ", b.student_number || "학번 미입력"),
-      h("span", {}, fmtDateTimeRange(b.slot.start_at, b.slot.end_at), time),
-      badge(STATUS_LABEL[b.status], b.status));
-    cards.append(h("details", { class: "card", dataset: { bookingId: b.id } }, summary,
-      h("p", {}, bookingType(b)),
-      h("p", { class: "muted" }, [b.grade && b.grade + "학년", b.student_email].filter(Boolean).join(" · ")),
-      h("p", {}, b.topic || "상담 내용 미입력"),
-      h("div", { class: "actions" }, actions(root, b))));
-  }
-  const update = () => {
-    const today = todayKst();
-    for (const { start, time } of clocks) {
-      const minutes = Math.ceil((Date.parse(start) - Date.now()) / 60000);
-      const hours = Math.floor(minutes / 60);
-      let label = "";
-      if (minutes > 0 && kstParts(start).date === today) {
-        const parts = [hours && hours + "시간", minutes % 60 && minutes % 60 + "분"];
-        label = " · " + parts.filter(Boolean).join(" ") + " 후";
-      }
-      time.textContent = label;
-    }
-  };
-  update();
-  if (clocks.length) {
-    const timer = setInterval(() => {
-      if (cards.isConnected) update();
-      else clearInterval(timer);
-    }, 30000);
-  }
-  return cards;
-}
-
-function bookingType(b) {
-  const topic = { career: "진로", employment: "취업", academics: "학업", campus: "학교생활", other: "기타" };
-  return [b.slot.kind === "group" ? "단체" : "개인", topic[b.consultation_type] || "기타",
-    b.consultation_mode === "online" ? "온라인" : "대면"].join(" · ");
-}
-
-function table(root, list) {
-  return h("table", { class: "table" },
-    h("thead", {}, h("tr", {}, ["일시", "학생", "유형", "상담 내용", "상태", "작업"].map((t) => h("th", {}, t)))),
-    h("tbody", {}, list.map((b) => h("tr", { dataset: { bookingId: b.id } },
-      h("td", { "data-label": "일시" }, fmtDateTime(b.slot.start_at)),
-      h("td", { "data-label": "학생" }, `${b.applicant_name || b.student_name} `,
-        h("small", { class: "muted" }, [b.student_number, b.grade ? `${b.grade}학년` : "", b.student_email]
-          .filter(Boolean).join(" · "))),
-      h("td", { "data-label": "유형" }, bookingType(b)),
-      h("td", { "data-label": "상담 내용" }, b.topic || "-"),
-      h("td", { "data-label": "상태" }, badge(STATUS_LABEL[b.status], b.status)),
-      h("td", { "data-label": "작업", class: "actions" }, actions(root, b))))));
-}
-
-function actions(root, b) {
-  return [h("button", { class: "btn small primary", onclick: () =>
-    showStaffSlot(root, b.slot, [b]).catch(errorToast) }, "예약·상담 상세")];
+  detach?.(); detach = null;
+  const roster = h("section", { "aria-label": "오늘 예약 목록" });
+  mount(root, h("div", { class: "page-head" }, h("h1", {}, "오늘 상담 일정"),
+    h("div", { class: "actions" },
+      h("button", { class: "btn small", onclick: () => roster.dispatchEvent(new Event("refresh")) }, "갱신"),
+      h("a", {class: "btn small", href: "#/bookings"}, "전체 예약 관리"))), roster);
+  const stop = await bookingRoster(roster, (b, refresh) => showStaffSlot(root, b.slot, [b], false, refresh),
+    { today: true });
+  if (roster.isConnected) detach = stop;
+  else stop();
 }
 
 async function reschedule(b) {

@@ -88,6 +88,20 @@ class BookingCreateIn(BaseModel):
     consultation_mode: Literal["in_person", "online"] = "in_person"
 
 
+class StaffBookingFilters(BaseModel):
+    start: date | None = None
+    days: int = Field(31, ge=1, le=370)
+    status: str | None = Field(None, max_length=40)
+    from_date: date | None = None
+    limit: int | None = Field(None, ge=1, le=100)
+    offset: int = Field(0, ge=0, le=1_000_000)
+
+
+class StaffBookingSearchIn(StaffBookingFilters):
+    q: str = Field(min_length=1, max_length=100)
+    limit: int = Field(50, ge=1, le=100)
+
+
 class BookingCancelIn(BaseModel):
     expected_slot_id: int | None = None
     reason: str = Field(default="", max_length=500)

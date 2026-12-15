@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require
@@ -26,7 +26,9 @@ from app.schemas.bookings import (
     SlotOut,
     SlotReplaceIn,
     SlotUpdateIn,
+    StaffBookingFilters,
     StaffBookingOut,
+    StaffBookingSearchIn,
     StaffOverviewOut,
     StudentBookingOut,
 )
@@ -183,15 +185,27 @@ def search_notes(body: NoteSearchIn, p: Principal = Depends(require(P.CONSULT_NO
 
 
 # ── 예약 관리 (교수자·관리자) ──
-@router.get("/bookings", response_model=list[StaffBookingOut])
-def search_bookings(start: date | None = None, days: int = Query(31, ge=1, le=370),
-                    status: str | None = None, from_date: date | None = None,
-                    p: Principal = Depends(require(P.BOOKING_MANAGE)), db: Session = Depends(get_db)):
-    s, e = svc.kst_range(start, days) if start else (None, None)
-    if from_date:
-        lower, _ = svc.kst_range(from_date, 1)
+def _staff_page(db: Session, params: StaffBookingFilters, response: Response, q: str = ""):
+    s, e = svc.kst_range(params.start, params.days) if params.start else (None, None)
+    if params.from_date:
+        lower, _ = svc.kst_range(params.from_date, 1)
         s = max(s, lower) if s else lower
-    return [_staff_out(b, u) for b, u in svc.search_bookings(db, s, e, status)]
+    rows, total = svc.search_bookings(db, s, e, params.status, q=q, limit=params.limit, offset=params.offset)
+    response.headers["X-Total-Count"] = str(total)
+    return [_staff_out(b, u) for b, u in rows]
+
+
+@router.get("/bookings", response_model=list[StaffBookingOut])
+def search_bookings(response: Response, params: StaffBookingFilters = Query(),
+                    p: Principal = Depends(require(P.BOOKING_MANAGE)), db: Session = Depends(get_db)):
+    return _staff_page(db, params, response)
+
+
+@router.post("/bookings/search", response_model=list[StaffBookingOut])
+def find_student_bookings(body: StaffBookingSearchIn, response: Response,
+                          p: Principal = Depends(require(P.BOOKING_MANAGE)), db: Session = Depends(get_db)):
+    """학생 이름·학번·이메일로 검색한다. 전체 일치 건수는 X-Total-Count로 반환한다."""
+    return _staff_page(db, body, response, body.q)
 
 
 @router.post("/bookings/{booking_id}/outcome", response_model=StaffBookingOut)

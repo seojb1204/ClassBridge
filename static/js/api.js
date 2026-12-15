@@ -37,7 +37,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, onHeaders } = {}) {
   if (method !== "GET") clearCalendarCache();
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
@@ -60,6 +60,7 @@ export async function api(path, { method = "GET", body } = {}) {
     }
     throw new ApiError(res.status, data?.error || "error", data?.message || `요청 실패 (${res.status})`);
   }
+  onHeaders?.(res.headers);
   return data;
 }
 
@@ -68,3 +69,12 @@ export const post = (p, body = {}) => api(p, { method: "POST", body });
 export const put = (p, body = {}) => api(p, { method: "PUT", body });
 export const patch = (p, body = {}) => api(p, { method: "PATCH", body });
 export const del = (p) => api(p, { method: "DELETE" });
+
+// The booking API keeps its array response for existing calendar clients.
+export async function bookingPage(path, body) {
+  let total;
+  const rows = await api(path, { method: body ? "POST" : "GET", body, onHeaders: headers => {
+    if (headers.has("X-Total-Count")) total = Number(headers.get("X-Total-Count"));
+  } });
+  return { rows, total: total ?? rows.length };
+}

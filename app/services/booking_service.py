@@ -138,8 +138,9 @@ def my_bookings(db: Session, student: User) -> list[tuple[Booking, dict]]:
     return result
 
 
-def search_bookings(db: Session, start: datetime | None, end: datetime | None, status: str | None):
-    return repo.search_bookings(db, start, end, status)
+def search_bookings(db: Session, start: datetime | None, end: datetime | None, status: str | None, *,
+                    q: str = "", limit: int | None = None, offset: int = 0):
+    return repo.search_bookings(db, start, end, status, q=q, limit=limit, offset=offset)
 
 
 def _visible_booking(db: Session, actor: User, booking_id: int, lock: bool = False) -> Booking:
