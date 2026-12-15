@@ -20,6 +20,18 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class UserSearchIn(BaseModel):
+    q: str = Field("", max_length=80)
+    role: Role | None = None
+    offset: int = Field(0, ge=0, le=1_000_000)
+    limit: int = Field(50, ge=1, le=100)
+
+
+class UserPage(BaseModel):
+    items: list[UserOut]
+    total: int
+
+
 class MeOut(BaseModel):
     id: int
     email: str
@@ -31,11 +43,16 @@ class MeOut(BaseModel):
     features: dict[str, bool | str]
 
 
-class RoleChangeIn(BaseModel):
+class AccountStateIn(BaseModel):
+    expected_role: Role | None = None
+    expected_active: bool | None = None
+
+
+class RoleChangeIn(AccountStateIn):
     role: Role
 
 
-class ActiveChangeIn(BaseModel):
+class ActiveChangeIn(AccountStateIn):
     is_active: bool
 
 
@@ -48,6 +65,7 @@ class DevLoginIn(BaseModel):
 class AuditOut(BaseModel):
     id: int
     actor_id: int | None
+    actor_name: str | None = None
     action: str
     target_type: str
     target_id: str

@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 from app.models import AppSetting
 
 
-def get_all(db: Session) -> dict[str, object]:
-    return {s.key: s.value for s in db.execute(select(AppSetting)).scalars()}
+def get_values(db: Session, keys: tuple[str, ...]) -> dict[str, object]:
+    stmt = select(AppSetting.key, AppSetting.value).where(AppSetting.key.in_(keys))
+    return {key: value for key, value in db.execute(stmt)}
 
 
 def put(db: Session, key: str, value: object) -> None:

@@ -643,6 +643,7 @@ def test_professor_completes_consultation(server, browser):
 
 def test_admin_uses_professor_features_and_changes_role(server, browser):
     base, _ = server
+    target = Session(browser, base, "promote@example.test", PC)
     adm = Session(browser, base, "admin@test.ac.kr", PC)
     nav = adm.page.locator("#nav")
     for group, labels in [("예약 관리", ("시간표", "예약 관리")),
@@ -654,16 +655,18 @@ def test_admin_uses_professor_features_and_changes_role(server, browser):
             assert nav.get_by_role("link", name=label, exact=True).is_visible()
     _create_slots_via_ui(adm, start="15:00", end="16:00", kind="group", cap=3)
     adm.go("/admin/users")
-    row = adm.page.locator("tr[data-user-email='student1@test.ac.kr']")
+    row = adm.page.locator("tr[data-user-email='promote@example.test']")
     row.locator("select").select_option("professor")
     adm.page.click(".modal button:text-is('변경')")
     adm.toast("변경했습니다")
+    assert target.ctx.request.get(base + "/api/me").status == 401
+    target.close()
     adm.shot("pc_06_admin_users")
     adm.go("/admin/audit")
     assert "user.role_change" in adm.page.locator("table").inner_text()
     adm.close()
     # 강등·승격된 사용자는 기존 세션이 무효화되어 재로그인 시 새 역할
-    s1 = Session(browser, base, "student1@test.ac.kr", PC)
+    s1 = Session(browser, base, "promote@example.test", PC)
     assert "예약 관리" in s1.page.locator("#nav").inner_text()
     s1.close()
 

@@ -730,7 +730,16 @@ textarea { line-height: 1.75; }
 .nav-group[open] > summary::after { transform: rotate(180deg); }
 @media (prefers-reduced-motion: reduce) { .nav-group > summary::after { transition: none; } }
 /* Admin: readable audit rows and account search. */
-.audit-table .audit-actor { white-space: nowrap; min-width: 6.5rem; }
+.audit-table .audit-actor { min-width: 6.5rem; }
+.audit-table td, .user-table td { overflow-wrap: anywhere; }
+.audit-table :focus { outline: 2px solid var(--primary); outline-offset: -2px; }
+.audit-filters { align-items: center; }
+.audit-filters select { max-width: 100%; min-width: 0; }
+.audit-more, .account-pages { margin-top: 1rem; }
+.audit-more[hidden], .account-pages[hidden] { display: none; }
+.admin-settings { grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: .5rem 1.25rem; }
+.admin-settings .field .label { margin-bottom: auto; }
+.admin-settings .btn { min-width: 9rem; }
 .audit-table .audit-code { display: block; font-size: .72rem; }
 .user-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
 .user-filters input[type="search"] { flex: 1 1 240px; max-width: 360px; }
@@ -749,7 +758,7 @@ tr[hidden] { display: none; }
 .staff-today .page-head { margin-bottom: .5rem; gap: .5rem; }
 .staff-today .page-head h2 { margin: 0; }
 .staff-today .hint { margin: .35rem 0 .5rem; }
-.user-state-actions .btn + .btn { margin-left: .5rem; }
+.user-state-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .day-count-hint { margin: 0 0 .35rem; }
 @media (max-width: 720px) {
   .staff-today { padding: .75rem; }

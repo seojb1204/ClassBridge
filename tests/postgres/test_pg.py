@@ -473,6 +473,36 @@ def test_concurrent_cross_demotion_keeps_an_admin(pg_app):
     assert admins >= 1, results
 
 
+def test_admin_races_cannot_overwrite_a_different_decision(pg_app):
+    from app.services.settings_service import update_settings
+
+    a = login(pg_app, ADMIN)
+    second_id = login(pg_app, "admin2@test.ac.kr").me["id"]
+    a.put(f"/api/admin/users/{second_id}/role", json={"role": "admin"})
+    admins = [a.me["id"], second_id]
+    student_id = _students(pg_app, 1)[0]
+
+    def settings(i):
+        with pg_app.state.SessionLocal() as db:
+            update_settings(db, admins[i], {"booking_window_days": 20 + i,
+                                             "expected_values": {"booking_window_days": 30}})
+
+    def users(i):
+        with pg_app.state.SessionLocal() as db:
+            actor = db.get(User, admins[i])
+            if i:
+                user_service.set_active(db, actor, student_id, False, expected_role="student", expected_active=True)
+            else:
+                user_service.change_role(db, actor, student_id, "professor",
+                                         expected_role="student", expected_active=True)
+
+    assert sorted(_race(2, settings)) == ["ok", "settings_changed"]
+    assert sorted(_race(2, users)) == ["ok", "user_changed"]
+    with pg_app.state.SessionLocal() as db:
+        target = db.get(User, student_id)
+        assert (target.role, target.is_active) in {("student", False), ("professor", True)}
+
+
 def test_capacity_check_constraint_enforced_by_db(pg_app):
     prof = login(pg_app, "prof@test.ac.kr")
     sid = make_slots(prof, start="16:00", end="16:30")[0]

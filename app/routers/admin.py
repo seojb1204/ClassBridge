@@ -1,7 +1,7 @@
 """관리자 전용: 사용자·역할, 운영 설정, 감사 기록."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require
@@ -9,7 +9,7 @@ from app.core.permissions import P
 from app.db import get_db
 from app.repositories import audit as audit_repo
 from app.repositories import users as users_repo
-from app.schemas.users import ActiveChangeIn, AuditOut, RoleChangeIn, UserOut
+from app.schemas.users import ActiveChangeIn, AuditOut, RoleChangeIn, UserOut, UserPage, UserSearchIn
 from app.services import settings_service, user_service
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -21,16 +21,26 @@ def list_users(role: str | None = None, q: str | None = None,
     return users_repo.list_users(db, role, q, recent_first=True)
 
 
+@router.post("/users/search", response_model=UserPage)
+def search_users(body: UserSearchIn, p: Principal = Depends(require(P.USER_MANAGE)),
+                 db: Session = Depends(get_db)):
+    return {"items": users_repo.list_users(db, body.role, body.q, recent_first=True,
+                                           offset=body.offset, limit=body.limit),
+            "total": users_repo.count_users(db, body.role, body.q)}
+
+
 @router.put("/users/{user_id}/role", response_model=UserOut)
 def change_role(user_id: int, body: RoleChangeIn,
                 p: Principal = Depends(require(P.ROLE_MANAGE)), db: Session = Depends(get_db)):
-    return user_service.change_role(db, p.user, user_id, body.role)
+    return user_service.change_role(db, p.user, user_id, body.role,
+                                    expected_role=body.expected_role, expected_active=body.expected_active)
 
 
 @router.put("/users/{user_id}/active", response_model=UserOut)
 def change_active(user_id: int, body: ActiveChangeIn,
                   p: Principal = Depends(require(P.USER_MANAGE)), db: Session = Depends(get_db)):
-    return user_service.set_active(db, p.user, user_id, body.is_active)
+    return user_service.set_active(db, p.user, user_id, body.is_active,
+                                   expected_role=body.expected_role, expected_active=body.expected_active)
 
 
 @router.get("/settings")
@@ -57,5 +67,6 @@ def put_settings(changes: dict = Body(...),
 
 @router.get("/audit", response_model=list[AuditOut])
 def audit(limit: int = 100, offset: int = 0, action: str | None = None,
+          before_id: int | None = Query(None, ge=1, le=2_147_483_647),
           p: Principal = Depends(require(P.AUDIT_VIEW)), db: Session = Depends(get_db)):
-    return audit_repo.list_logs(db, min(max(limit, 1), 500), max(offset, 0), action)
+    return audit_repo.list_logs(db, min(max(limit, 1), 500), max(offset, 0), action, before_id)

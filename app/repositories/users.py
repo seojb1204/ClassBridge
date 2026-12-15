@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, load_only
 
 from app.models import User
 
@@ -11,7 +11,8 @@ def get(db: Session, user_id: int) -> User | None:
 
 
 def get_for_update(db: Session, user_id: int) -> User | None:
-    return db.execute(select(User).where(User.id == user_id).with_for_update()).scalar_one_or_none()
+    return db.scalar(select(User).where(User.id == user_id).with_for_update()
+                     .execution_options(populate_existing=True))
 
 
 def get_by_sub(db: Session, sub: str) -> User | None:
@@ -23,15 +24,26 @@ def get_by_email(db: Session, email: str) -> User | None:
 
 
 def list_users(db: Session, role: str | None = None, q: str | None = None,
-               *, recent_first: bool = False) -> list[User]:
+               *, recent_first: bool = False, limit: int | None = None, offset: int = 0) -> list[User]:
     first = User.last_login_at.desc().nulls_last() if recent_first else User.role.desc()
-    stmt = select(User).order_by(first, User.name, User.id)
-    if role:
-        stmt = stmt.where(User.role == role)
-    if q:
-        like = f"%{q.lower()}%"
-        stmt = stmt.where(func.lower(User.email).like(like) | func.lower(User.name).like(like))
+    stmt = (select(User).options(load_only(User.id, User.name, User.email, User.role, User.is_active,
+                                           User.created_at, User.last_login_at))
+            .where(*_filters(role, q)).order_by(first, User.name, User.id))
+    if limit is not None:
+        stmt = stmt.limit(limit).offset(offset)
     return list(db.execute(stmt).scalars())
+
+
+def _filters(role: str | None, q: str | None):
+    if role:
+        yield User.role == role
+    if q and (query := q.strip().lower()):
+        yield or_(func.lower(User.email).contains(query, autoescape=True),
+                  func.lower(User.name).contains(query, autoescape=True))
+
+
+def count_users(db: Session, role: str | None, q: str | None) -> int:
+    return db.scalar(select(func.count()).select_from(User).where(*_filters(role, q)))
 
 
 def lock_active_admins(db: Session) -> list[User]:
@@ -41,6 +53,7 @@ def lock_active_admins(db: Session) -> list[User]:
         .where(User.role == "admin", User.is_active.is_(True))
         .order_by(User.id)
         .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return list(db.execute(stmt).scalars())
 

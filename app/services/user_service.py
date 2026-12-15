@@ -88,10 +88,24 @@ def _target(db: Session, user_id: int, lock: bool = False) -> User:
     return user
 
 
-def _lock_and_get(db: Session, target_id: int) -> tuple[User, list[User]]:
-    # 잠금 순서 고정: 활성 관리자들(id 순) → 대상. 교차 강등 시 교착 방지
+def lock_admin_operation(db: Session, actor_id: int) -> list[User]:
+    # Recheck the actor after waiting. A competing admin may have just
+    # disabled or demoted them, even if their request started while authorized.
     admins = users_repo.lock_active_admins(db)
-    return _target(db, target_id, lock=True), admins
+    if not any(admin.id == actor_id for admin in admins):
+        raise Conflict("관리자 권한이 변경되었습니다. 다시 로그인하세요", code="admin_changed")
+    return admins
+
+
+def _lock_and_get(db: Session, actor_id: int, target_id: int, expected_role: str | None = None,
+                  expected_active: bool | None = None) -> tuple[User, list[User]]:
+    # 잠금 순서 고정: 활성 관리자들(id 순) → 대상. 교차 강등 시 교착 방지
+    admins = lock_admin_operation(db, actor_id)
+    target = _target(db, target_id, lock=True)
+    if ((expected_role is not None and target.role != expected_role)
+            or (expected_active is not None and target.is_active != expected_active)):
+        raise Conflict("다른 관리자가 계정 정보를 변경했습니다. 최신 상태를 확인하세요", code="user_changed")
+    return target, admins
 
 
 def _ensure_not_last_admin(target: User, admins: list[User]) -> None:
@@ -99,14 +113,15 @@ def _ensure_not_last_admin(target: User, admins: list[User]) -> None:
         raise Conflict("마지막 활성 관리자는 강등하거나 비활성화할 수 없습니다")
 
 
-def change_role(db: Session, actor: User, target_id: int, new_role: str) -> User:
+def change_role(db: Session, actor: User, target_id: int, new_role: str, *,
+                expected_role: str | None = None, expected_active: bool | None = None) -> User:
     if actor.role != "admin":  # 라우터 권한 검사와 별개로 서비스에서도 확인 (방어적 이중 검증)
         raise Forbidden("관리자만 역할을 변경할 수 있습니다")
     if new_role not in ROLES:
         raise BadRequest("올바르지 않은 역할입니다")
     if target_id == actor.id:
         raise Forbidden("자기 자신의 역할은 변경할 수 없습니다")
-    target, admins = _lock_and_get(db, target_id)
+    target, admins = _lock_and_get(db, actor.id, target_id, expected_role, expected_active)
     if target.role == new_role:
         db.rollback()
         return target
@@ -120,12 +135,13 @@ def change_role(db: Session, actor: User, target_id: int, new_role: str) -> User
     return target
 
 
-def set_active(db: Session, actor: User, target_id: int, active: bool) -> User:
+def set_active(db: Session, actor: User, target_id: int, active: bool, *,
+               expected_role: str | None = None, expected_active: bool | None = None) -> User:
     if actor.role != "admin":
         raise Forbidden("관리자만 계정 상태를 변경할 수 있습니다")
     if target_id == actor.id:
         raise Forbidden("자기 자신의 계정은 비활성화할 수 없습니다")
-    target, admins = _lock_and_get(db, target_id)
+    target, admins = _lock_and_get(db, actor.id, target_id, expected_role, expected_active)
     if target.is_active == active:
         db.rollback()
         return target
@@ -167,6 +183,9 @@ def deletion_preview(db: Session, actor: User, target_id: int, *, lock=False) ->
 
 def delete_empty_student(db: Session, actor: User, target_id: int):
     from sqlalchemy.exc import IntegrityError
+    if actor.role != "admin":
+        raise Forbidden("관리자만 학생 계정을 삭제할 수 있습니다")
+    lock_admin_operation(db, actor.id)
     preview = deletion_preview(db, actor, target_id, lock=True)
     if not preview["can_delete"]:
         raise Conflict("연결된 기록이 있어 삭제할 수 없습니다. 기록은 보존됩니다")

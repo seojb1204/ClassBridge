@@ -5,9 +5,10 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import BadRequest
+from app.core.errors import BadRequest, Conflict
 from app.repositories import audit as audit_repo
 from app.repositories import settings as settings_repo
+from app.services.user_service import lock_admin_operation
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,7 @@ SPECS: dict[str, Spec] = {
 
 
 def get_settings(db: Session) -> dict[str, int]:
-    stored = settings_repo.get_all(db)
+    stored = settings_repo.get_values(db, (*SPECS, "booking_deadline_hours"))
     # The booking deadline is now canonical for all three actions. Retired
     # cancel_deadline_hours values (including custom values) stay in storage
     # for history, but cannot override the unified policy. Existing explicit
@@ -39,7 +40,7 @@ def get_settings(db: Session) -> dict[str, int]:
     out: dict[str, int] = {}
     for key, spec in SPECS.items():
         val = stored.get(key, spec.default)
-        out[key] = val if isinstance(val, int) else spec.default
+        out[key] = val if type(val) is int and spec.lo <= val <= spec.hi else spec.default
     return out
 
 
@@ -49,11 +50,18 @@ def describe() -> list[dict]:
 
 def update_settings(db: Session, actor_id: int, changes: dict[str, object]) -> dict[str, int]:
     changes = changes.copy()
+    expected = changes.pop("expected_values", None)
+    if expected is not None and (not isinstance(expected, dict)
+                                 or any(k not in SPECS or type(v) is not int for k, v in expected.items())):
+        raise BadRequest("변경 전 설정값을 확인해 주세요")
     if "booking_deadline_hours" in changes:
         legacy = changes.pop("booking_deadline_hours")
         if type(legacy) is not int or not 0 <= legacy <= 72 or "booking_deadline_minutes" in changes:
             raise BadRequest("예약 신청 마감 시간을 확인해 주세요")
         changes["booking_deadline_minutes"] = legacy * 60
+    # Serialize admin writes even when the settings still use defaults and
+    # there are no rows in app_settings to lock.
+    lock_admin_operation(db, actor_id)
     before = get_settings(db)
     # Old clients may submit the retired cancellation setting. Never let a
     # stale separate value silently change the unified policy.
@@ -69,6 +77,13 @@ def update_settings(db: Session, actor_id: int, changes: dict[str, object]) -> d
             raise BadRequest(f"알 수 없는 설정: {key}")
         if not isinstance(value, int) or isinstance(value, bool) or not (spec.lo <= value <= spec.hi):
             raise BadRequest(f"{spec.label} 값은 {spec.lo}~{spec.hi} 사이 정수여야 합니다")
+        if expected is not None and expected.get(key) != before[key]:
+            raise Conflict(f"{spec.label} 설정이 이미 변경되었습니다. 최신 값을 확인하세요",
+                           code="settings_changed")
+    changes = {k: v for k, v in changes.items() if v != before[k]}
+    if not changes:
+        db.rollback()
+        return before
     for key, value in changes.items():
         settings_repo.put(db, key, value)
     audit_repo.add(db, actor_id, "settings.update", "settings", "",
