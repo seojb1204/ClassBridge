@@ -370,6 +370,10 @@ code { font-size: .78rem; word-break: break-all; }
 .roster-pages { margin-top: 1rem; }
 .roster-pages[hidden] { display: none; }
 .roster-warning:not(:empty) { margin-bottom: 1rem; }
+.lecture-confirm li { padding-bottom: .5rem; overflow-wrap: anywhere; }
+.lecture-confirm ul { padding-left: 1.2rem; }
+.lecture-conflict:not(:empty) { padding: .75rem; background: var(--primary-weak); overflow-wrap: anywhere; }
+.lecture-conflict p { margin: .25rem 0 .75rem; }
 @media (max-width: 720px) {
   .roster-filters input { flex-basis: 100%; max-width: none; }
 }

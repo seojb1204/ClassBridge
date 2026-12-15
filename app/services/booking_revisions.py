@@ -10,7 +10,7 @@ import json
 from datetime import datetime, timezone
 
 from app.core.errors import Conflict
-from app.models import Slot
+from app.models import Lecture, Slot
 
 
 def _digest(values) -> str:
@@ -19,6 +19,11 @@ def _digest(values) -> str:
 
 def note_revision(note: str) -> str:
     return _digest(note)
+
+
+def lecture_revision(row: Lecture) -> str:
+    return _digest([row.id, row.title, row.location, row.start_at.astimezone(timezone.utc).isoformat(),
+                    row.end_at.astimezone(timezone.utc).isoformat(), row.series_id, row.status])
 
 
 def slot_revision(slot: Slot) -> str:
