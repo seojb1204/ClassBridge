@@ -2,13 +2,14 @@ import { mountCalendarPreservingScroll } from "../components/calendar-scroll.js"
 import { watchRefresh } from "../live-refresh.js";
 import { prefetchWeeks } from "../calendar-prefetch.js";
 import { startRegistrationAt } from "./prof-slots.js";
-import { loadLectures, lectureEditor } from "../components/lecture-editor.js";
+import { lectureEditor } from "../components/lecture-editor.js";
+import { staffWeek } from "../components/staff-week.js";
 import { staffToday } from "../components/staff-today.js";
 import { bookingRoster, bookingType } from "../components/booking-roster.js";
 import { bookingActivity, eventLabels } from "../components/booking-activity.js";
 import { noteEditor } from "../components/note-editor.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
-import { calendarGet, clearCalendarCache, get, saveBooking } from "../api.js";
+import { clearCalendarCache, get, saveBooking } from "../api.js";
 import { fmtDateTime, fmtDateTimeRange, kstParts, mondayOf, todayKst } from "../time.js";
 import { onLayoutChange, calendarLegend, renderCalendar, staffCalendarSlots, weekNav } from "../components/week-calendar.js";
 import {
@@ -124,17 +125,18 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
   if (changed && root.isConnected && location.hash === openedPath) await refresh();
 }
 
-async function renderCalendarView(root) {
+async function renderCalendarView(root, background = false) {
   weekStart ||= mondayOf(todayKst());
   selectedDay ||= todayKst();
   detach?.();
   detach = onLayoutChange(() => { if (viewMode === "calendar") renderCalendarView(root); });
   const version = ++calendarVersion, requestedWeek = weekStart;
-  const [slots, bookings, lectures] = await Promise.all([
-    calendarGet(`/api/slots?start=${requestedWeek}&days=7`),
-    calendarGet(`/api/bookings?start=${requestedWeek}&days=7`), loadLectures(requestedWeek),
-  ]);
-  if (version !== calendarVersion || weekStart !== requestedWeek || viewMode !== "calendar" || !(location.hash === "#/bookings" || /^#\/inbox\/\d+$/.test(location.hash)) || !root.isConnected) return;
+  const current = () => version === calendarVersion && weekStart === requestedWeek && viewMode === "calendar" &&
+    (location.hash === "#/bookings" || /^#\/inbox\/\d+$/.test(location.hash)) && root.isConnected;
+  const navigate = week => { weekStart = week; selectedDay = week; return renderCalendarView(root); };
+  const data = await staffWeek(root, requestedWeek, { current, navigate, retry: () => renderCalendarView(root), background });
+  if (!data || !current()) return;
+  const [slots, lectures, bookings] = data;
   const enhanced = staffCalendarSlots(slots, bookings);
   mountCalendarPreservingScroll(root, () => [
     h("div", { class: "page-head" }, h("h1", {}, "예약 관리")),
@@ -143,9 +145,9 @@ async function renderCalendarView(root) {
     h("p", { class: "muted" }, "날짜의 숫자는 현재 예약된 학생 수입니다. 시간 칸에서 예약 학생 이름을 확인하고 누르면 상세 기록을 볼 수 있습니다."),
     calendarLegend(),
     h("button", { class: "btn small", onclick: () => { clearCalendarCache(); todayPanel = null; renderCalendarView(root).catch(errorToast); } }, "예약 현황 새로고침"),
-    renderCalendar({ navigation: weekNav(weekStart, (w) => { weekStart = w; selectedDay = w; renderCalendarView(root); }), weekStart, selectedDay, slots: [...enhanced, ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), mobileView, dayCountMode: "booked",
+    renderCalendar({ navigation: weekNav(weekStart, navigate), weekStart, selectedDay, slots: [...enhanced, ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), mobileView, dayCountMode: "booked",
       onTimeSelect: startRegistrationAt,
-      onWeekChange: (w) => { weekStart = w; selectedDay = w; return renderCalendarView(root); },
+      onWeekChange: navigate,
       onViewChange: (mode) => { mobileView = mode; renderCalendarView(root); },
       onDay: (day) => { selectedDay = day; renderCalendarView(root); },
       onSlot: (slot) => slot.event_type === "lecture" ? lectureEditor(() => renderCalendarView(root), slot) : showStaffSlot(root, slot, bookings) }),
@@ -170,7 +172,7 @@ export async function render(root) {
       if (viewMode !== "calendar") return;
       todayPanel = null;
       clearCalendarCache();
-      return renderCalendarView(root);
+      return renderCalendarView(root, true);
     });
     return;
   }

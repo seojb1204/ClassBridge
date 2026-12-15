@@ -1,9 +1,8 @@
-import { calendarGet, get, post, patch } from '../api.js';
+import { get, post, patch } from '../api.js';
 import { h, field, modal, errorToast, select, busy, toast, mount } from '../ui.js';
 import { fmtDateTimeRange, kstParts, nextWeekday, todayKst } from '../time.js';
 import { repeatDates } from './repeat-dates.js';
 
-export function loadLectures(start) { return calendarGet(`/api/lectures?start=${start}&days=7`); }
 function editorFields(refresh, row = null, seed = null) {
   const a = row ? kstParts(row.start_at) : null, b = row ? kstParts(row.end_at) : null;
   const title = h('input', { value: row?.title || '', maxlength: 120, required: true });

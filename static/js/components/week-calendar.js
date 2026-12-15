@@ -141,7 +141,7 @@ export function renderCalendar(o) {
   const byDay = {};
   for (const s of o.slots) (byDay[kstParts(s.start_at).date] ||= []).push(s);
   const visible = { ...o, slots: o.slots.filter(s => !isWeekend(kstParts(s.start_at).date)) };
-  return h("div", {}, isMobile() ? renderMobile(visible, byDay) : h("div", {}, o.navigation, renderWeekly(visible, byDay)), legacyWeekendEvents(o));
+  return h("div", { class: "week-surface" }, isMobile() ? renderMobile(visible, byDay) : h("div", {}, o.navigation, renderWeekly(visible, byDay)), legacyWeekendEvents(o));
 }
 
 // Keep the same event data and detail handlers in every view. Mobile defaults

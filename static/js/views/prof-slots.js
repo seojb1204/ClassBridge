@@ -2,7 +2,8 @@ import { mountCalendarPreservingScroll } from "../components/calendar-scroll.js"
 import { showStaffSlot } from "./prof-bookings.js";
 import { canRegisterAt, staffBookingForm } from "../components/book-for-student.js";
 import { prefetchWeeks } from "../calendar-prefetch.js";
-import { loadLectures, lectureEditor, lectureCreateForm } from "../components/lecture-editor.js";
+import { lectureEditor, lectureCreateForm } from "../components/lecture-editor.js";
+import { staffWeek } from "../components/staff-week.js";
 import { schedulePreview } from "../components/schedule-preview.js";
 import { repeatDates } from "../components/repeat-dates.js";
 import { availableDaysPanel, loadAvailableDays } from "../components/available-days.js";
@@ -44,7 +45,9 @@ export async function renderRegistration(root) {
   registrationSeed = null;
   weekStart ||= mondayOf(todayKst());
   selectedDay ||= todayKst();
-  const [, policy] = await Promise.all([draw(root, false, true), get("/api/booking-policy").catch(() => null)]);
+  const [, policy] = await Promise.all([
+    draw(root, false, { registration: true }), get("/api/booking-policy").catch(() => null),
+  ]);
   if (!root.isConnected || location.hash !== "#/slots/new") return;
   const consultation = createForm(seed, policy?.default_break_minutes);
   const saved = (day) => {
@@ -115,18 +118,19 @@ export async function render(root) {
   await draw(root, reveal);
   watchRefresh(root, () => {
     clearCalendarCache();
-    return draw(root);
+    return draw(root, false, { background: true });
   }, () => toast("시간표를 갱신할 수 없습니다. 연결 후 다시 확인하세요.", "error"));
 }
 
-async function draw(root, revealDay = false, registration = false) {
+async function draw(root, revealDay = false, { registration = false, background = false } = {}) {
   if (location.hash !== (registration ? "#/slots/new" : "#/slots")) return;
   root.classList.add("minimal-timetable");
   const version = ++drawVersion, path = location.hash;
-  const [slots, lectures, bookings] = await Promise.all([
-    get(`/api/slots?start=${weekStart}&days=7`), loadLectures(weekStart), get(`/api/bookings?start=${weekStart}&days=7`),
-  ]);
-  if (version !== drawVersion || location.hash !== path) return;
+  const current = () => version === drawVersion && root.isConnected && location.hash === path;
+  const navigate = week => { weekStart = week; selectedDay = week; return draw(root); };
+  const data = await staffWeek(root, weekStart, { current, navigate, retry: () => draw(root, revealDay), background });
+  if (!data || !current()) return;
+  const [slots, lectures, bookings] = data;
   const enhanced = staffCalendarSlots(slots, bookings);
   mountCalendarPreservingScroll(root, () => [
     h("div", { class: "page-head slots-head" }, h("h1", {}, "시간표"),
@@ -142,10 +146,10 @@ async function draw(root, revealDay = false, registration = false) {
       }));
     } }, h("summary", {}, "공지 · 예약 가능한 날짜"), h("a", { href: "#/announcement" }, "예약 공지 관리")),
     h("div", { class: "calendar-tools" }, calendarLegend(), isMobile() ? null : refreshButton(root)),
-    renderCalendar({ navigation: weekNav(weekStart, (w) => { weekStart = w; selectedDay = w; draw(root); }), weekStart, slots: [...enhanced.filter(s => s.status !== "cancelled"), ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), selectedDay, mobileView: "week", simplified: true,
+    renderCalendar({ navigation: weekNav(weekStart, navigate), weekStart, slots: [...enhanced.filter(s => s.status !== "cancelled"), ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), selectedDay, mobileView: "week", simplified: true,
       dayCountMode: "booked", cleanupSlots: enhanced.filter(s => s.status === "cancelled" && s.can_delete),
       onTimeSelect: startRegistrationAt,
-      onWeekChange: (w) => { weekStart = w; selectedDay = w; return draw(root); },
+      onWeekChange: navigate,
       onViewChange: (mode) => { mobileView = mode; draw(root); },
       onDay: (d) => { selectedDay = d; draw(root, true); },
       onSlot: (s) => s.event_type === "lecture" ? lectureEditor(() => draw(root), s) : openSlot(root, s, bookings),
