@@ -31,11 +31,11 @@ def search(db: Session, status: str | None, category: str | None, limit: int, of
     return list(db.execute(stmt).scalars())
 
 
-def all_contents(db: Session, status: str | None = None) -> list[Suggestion]:
-    stmt = select(Suggestion).where(Suggestion.deleted_on.is_(None)).order_by(Suggestion.id)
-    if status:
-        stmt = stmt.where(Suggestion.status == status)
-    return list(db.execute(stmt).scalars())
+def analysis_texts(db: Session) -> list[str]:
+    stmt = select(Suggestion.content).where(
+        Suggestion.deleted_on.is_(None), Suggestion.status != "archived"
+    ).order_by(Suggestion.id)
+    return list(db.scalars(stmt))
 
 
 def counts_by(db: Session, column) -> dict[str, int]:

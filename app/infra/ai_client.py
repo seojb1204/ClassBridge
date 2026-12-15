@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Protocol
 
 import httpx
@@ -15,13 +16,14 @@ import httpx
 from app.config import Settings
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-_PHONE = re.compile(r"01[016789][-\s]?\d{3,4}[-\s]?\d{4}")
+_PHONE = re.compile(r"(?:\+82[.\s-]?0?|0)(?:1[016789]|2|[3-6]\d|70)[.\s-]?\d{3,4}[.\s-]?\d{4}")
 _LONGNUM = re.compile(r"\d{7,}")
 MAX_ITEMS = 200
 MAX_CHARS = 30000
 
 
 def scrub(text: str) -> str:
+    text = "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) != "Cf")
     text = _EMAIL.sub("[이메일]", text)
     text = _PHONE.sub("[전화번호]", text)
     return _LONGNUM.sub("[번호]", text)
@@ -75,7 +77,7 @@ class AnthropicClient:
             text = "".join(b.get("text", "") for b in r.json().get("content", []))
             start, end = text.find("{"), text.rfind("}")
             return json.loads(text[start:end + 1])
-        except (httpx.HTTPError, ValueError, KeyError) as exc:
+        except (httpx.HTTPError, ValueError, KeyError, AttributeError, TypeError) as exc:
             raise ExternalAIError(type(exc).__name__) from exc
 
 

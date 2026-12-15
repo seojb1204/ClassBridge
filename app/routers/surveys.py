@@ -10,7 +10,7 @@ from qrcode.image.svg import SvgPathFillImage
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require
-from app.core.errors import FeatureDisabled
+from app.core.features import require_surveys as feature_on
 from app.core.permissions import P
 from app.db import get_db
 from app.infra.excel import build_workbook
@@ -35,11 +35,6 @@ from app.services.settings_service import get_settings
 from app.services.survey_service import QuestionInput
 
 router = APIRouter(prefix="/api/surveys", tags=["surveys"])
-
-
-def feature_on(request: Request) -> None:
-    if not request.app.state.settings.feature_surveys:
-        raise FeatureDisabled("설문 기능이 비활성화되어 있습니다 (운영 보안 검토 후 활성화)")
 
 
 @router.get("/{survey_id}/qr.png", dependencies=[Depends(feature_on)])

@@ -1,10 +1,10 @@
 // 설문 목록(교수자/학생), 응답 화면, 결과 화면
 import { get, post, saveExport } from "../api.js";
 import { go } from "../router.js";
-import { can, feature } from "../state.js";
+import { can } from "../state.js";
 import { fmtDateTime } from "../time.js";
 import { STATUS_LABEL, badge, empty, errorToast, h, mount, toast, confirmAction, modal } from "../ui.js";
-import { renderAnalysis } from "./analysis.js";
+import { analysisButton } from "./analysis.js";
 import { renderForm } from "./survey-form.js";
 import { showSurveyQr } from "../components/survey-share.js";
 
@@ -125,10 +125,7 @@ export async function renderResults(root, { id }) {
         event.preventDefault();
         saveExport(event.currentTarget, `/api/surveys/${id}/export.xlsx`).catch(errorToast);
       } }, "엑셀 다운로드") : null,
-      can("ai:analyze") && ["demo", "external"].includes(feature("ai")) ? h("button", { class: "btn", onclick: async () => {
-        try { analysisBox.replaceChildren(renderAnalysis(await post("/api/analysis", { source: "survey", survey_id: +id }))); }
-        catch (e) { errorToast(e); }
-      } }, "자유응답 분석") : null),
+      analysisButton(analysisBox, { source: "survey", survey_id: +id })),
     analysisBox,
     r.questions.map(questionResult));
 }

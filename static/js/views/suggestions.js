@@ -1,9 +1,9 @@
 // 익명 건의함: 학생 제출 / 교수자·관리자 열람
 import { get, post, put } from "../api.js";
-import { can, feature } from "../state.js";
+import { can } from "../state.js";
 import { fmtDate } from "../time.js";
 import { STATUS_LABEL, badge, busy, empty, errorToast, field, h, mount, select, confirmAction, modal } from "../ui.js";
-import { renderAnalysis } from "./analysis.js";
+import { analysisButton } from "./analysis.js";
 
 import { CATS } from "../suggestion-categories.js";
 const CAT_LABEL = Object.fromEntries(CATS);
@@ -71,11 +71,7 @@ async function inbox(root) {
   st.addEventListener("change", apply);
   ct.addEventListener("change", apply);
   const analysisBox = h("div", {});
-  const aBtn = h("button", { class: "btn" }, "반복 의견 분석");
-  aBtn.addEventListener("click", busy(aBtn, async () => {
-    try { analysisBox.replaceChildren(renderAnalysis(await post("/api/analysis", { source: "suggestions" }))); }
-    catch (e) { errorToast(e); }
-  }));
+  const aBtn = trash ? null : analysisButton(analysisBox, { source: "suggestions" });
   const emptyTrash = h("button", { class: "btn danger", type: "button" }, "휴지통 비우기");
   emptyTrash.onclick = busy(emptyTrash, async () => {
     try {
@@ -141,7 +137,8 @@ async function inbox(root) {
     searchForm,
     h("p", { class: "hint" }, "접수일 기준으로 정렬합니다. 익명성 보호를 위해 같은 날의 접수 순서는 표시하지 않습니다."),
     // Status already has quick tabs outside the trash; avoid a second status control there.
-    h("div", { class: "filters" }, trash ? st : null, ct, order, can("ai:analyze") && ["demo", "external"].includes(feature("ai")) ? aBtn : null),
+    h("div", { class: "filters" }, trash ? st : null, ct, order, aBtn),
+    aBtn ? h("p", { class: "hint" }, "분석 범위 · 검색·필터와 관계없이 보관함과 휴지통을 제외한 전체 건의") : null,
     analysisBox,
     trash ? h("section", { class: "trash-selection", "aria-label": "휴지통 선택 삭제" },
       h("div", { class: "toolbar" }, h("label", { class: "trash-selection-label" }, allBox, "현재 페이지 전체 선택"), selectionCount, deleteSelected),

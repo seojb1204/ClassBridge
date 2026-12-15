@@ -83,7 +83,7 @@ def _validate_external(raw: dict, items: list[str]) -> dict:
         raise ExternalAIError("invalid_action_shape")
     themes = []
     for th in raw.get("themes", [])[:10]:
-        ids = [i for i in th.get("item_ids", []) if isinstance(i, int) and 0 <= i < len(items)]
+        ids = list(dict.fromkeys(i for i in th.get("item_ids", []) if type(i) is int and 0 <= i < len(items)))
         if not ids:  # 근거 없는 주제는 버린다
             continue
         kind = th.get("kind") if th.get("kind") in ("positive", "improvement", "other") else "other"
@@ -101,7 +101,7 @@ def _validate_external(raw: dict, items: list[str]) -> dict:
 
 def collect_texts(db: Session, source: str, survey_id: int | None) -> list[str]:
     if source == "suggestions":
-        return [s.content for s in sugg_repo.all_contents(db) if s.status != "archived"]
+        return sugg_repo.analysis_texts(db)
     if source == "survey" and survey_id is not None:
         res = survey_service.results(db, survey_id)
         if res["hidden"]:
@@ -117,9 +117,13 @@ def analyze(db: Session, mode: str, client: AIClient | None, source: str, survey
     if not texts:
         return {"engine": "none", "total": 0, "summary": "분석할 의견이 없습니다.", "themes": [], "actions": []}
     if mode == "external" and client is not None:
+        # This request is read-only. Do not tie up a connection while waiting on a provider.
+        db.rollback()
         items = prepare(texts)
         try:
-            return _validate_external(client.analyze(items), items)
+            result = _validate_external(client.analyze(items), items)
+            result["notice"] += f" 전체 {len(texts)}건 중 {len(items)}건을 분석했습니다. 각 의견은 최대 1,000자입니다."
+            return result
         except ExternalAIError:
             result = local_analyze(texts)
             result["notice"] = "외부 AI 호출에 실패해 로컬 키워드 분석으로 대체했습니다."

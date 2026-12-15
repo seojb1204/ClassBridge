@@ -743,6 +743,15 @@ def test_survey_create_submit_results(server, browser):
     assert "실습이 좋았어요" in prof.page.locator("main").inner_text()
     assert "student3" not in prof.page.locator("main").inner_text()
     prof.shot("pc_09_survey_results")
+    button = prof.page.get_by_role("button", name="자유응답 분석")
+    pending = []
+    prof.page.route("**/api/analysis", lambda route: pending.append(route))
+    with prof.page.expect_request("**/api/analysis"):
+        button.click()
+    prof.page.get_by_role("button", name="분석 중…", disabled=True).wait_for()
+    assert len(pending) == 1
+    pending.pop().continue_()
+    prof.page.locator(".analysis").get_by_text("외부 전송 없이", exact=False).wait_for()
     prof.close()
 
 
@@ -771,6 +780,27 @@ def test_suggestion_flow(server, browser):
     prof.page.click("text=반복 의견 분석")
     prof.page.wait_for_selector(".analysis")
     prof.shot("pc_10_prof_suggestions")
+    prof.page.get_by_role("button", name="휴지통", exact=True).click()
+    prof.page.get_by_role("button", name="휴지통 비우기").wait_for()
+    assert prof.page.get_by_role("button", name="반복 의견 분석").count() == 0
+    prof.page.get_by_role("button", name="건의 목록", exact=True).click()
+    prof.page.get_by_role("button", name="반복 의견 분석").wait_for()
+    # Only the displayed mode changes. The server remains local and cancel must not send a request.
+    def optional_ai(route):
+        response = route.fetch()
+        data = response.json()
+        data["features"]["ai"] = "external"
+        route.fulfill(response=response, json=data)
+
+    prof.page.route("**/api/me", optional_ai)
+    prof.page.reload()
+    analyzed = []
+    prof.page.on("request", lambda req: analyzed.append(req) if req.url.endswith("/api/analysis") else None)
+    prof.page.get_by_role("button", name="반복 의견 분석").click()
+    prof.page.locator(".modal").get_by_role("button", name="취소").click()
+    prof.page.locator(".modal").wait_for(state="detached")
+    assert not analyzed
+    prof.page.unroute("**/api/me", optional_ai)
     # The same restored inbox must hide analysis when deployment disables AI.
     def disabled_ai(route):
         response = route.fetch()

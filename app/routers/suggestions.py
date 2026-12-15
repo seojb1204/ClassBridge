@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import SESSION_COOKIE, Principal, require
 from app.core.client_ip import client_address
-from app.core.errors import FeatureDisabled, Forbidden, NotFound
+from app.core.errors import Forbidden, NotFound
+from app.core.features import require_suggestions as feature_on
 from app.core.permissions import P
 from app.db import get_db, utcnow
 from app.models.suggestion import Suggestion, SuggestionReply
@@ -22,11 +23,6 @@ from app.services import suggestion_service as svc
 
 router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
 Category = Literal["lecture", "assignment", "exam", "facility", "other"]
-
-
-def feature_on(request: Request) -> None:
-    if not request.app.state.settings.feature_suggestions:
-        raise FeatureDisabled("건의함 기능이 비활성화되어 있습니다 (운영 보안 검토 후 활성화)")
 
 
 class SuggestionIn(BaseModel):
