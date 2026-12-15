@@ -82,7 +82,7 @@ def test_survey_required_summary_labels_optional_clear(server, browser, viewport
 
     def submit(route):
         writes.append(route.request.post_data_json)
-        route.fulfill(json={'message': '가상 제출 완료'})
+        route.fulfill(status=201, json={'ok': True, 'message': '가상 제출 완료'})
 
     page.route('**/api/surveys/909091/responses', submit)
     user.go('/surveys/take/909091')
@@ -110,6 +110,7 @@ def test_survey_required_summary_labels_optional_clear(server, browser, viewport
     user.shot('survey_response_ux_' + str(viewport['width']))
     page.get_by_role('button', name='제출', exact=True).click()
     page.get_by_text('응답이 익명으로 제출되었습니다. 감사합니다.', exact=True).wait_for()
+    assert len(writes) == 1
     assert writes[0]['answers'] == {'1': '답변 보존', '2': '여러줄 답변', '3': '가', '4': None, '5': None, '6': ['가']}
     user.close()
 
