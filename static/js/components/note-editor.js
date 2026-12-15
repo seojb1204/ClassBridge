@@ -2,6 +2,8 @@
 import { get, put } from "../api.js";
 import { h, mount } from "../ui.js";
 
+const hasRevision = result => /^[a-f0-9]{64}$/.test(result?.note_revision);
+
 export function noteEditor(id, original = "", revision) {
   const note = h("textarea", { rows: 5, maxlength: 10000 });
   note.value = original;
@@ -12,13 +14,26 @@ export function noteEditor(id, original = "", revision) {
     if (!comparison.hidden) { comparison.focus(); return null; }
     note.disabled = true;
     const path = `/api/bookings/${id}/note`;
+    const text = note.value;
     try {
-      const saved = await put(path, { note: note.value, expected_note_revision: revision });
-      return { text: note.value, revision: saved.note_revision };
-    } catch (error) {
-      if (error.code !== "note_changed") throw error;
+      try {
+        const saved = await put(path, { note: text, expected_note_revision: revision });
+        if (saved?.id === id && saved.professor_note === text && hasRevision(saved)) {
+          return { text, revision: saved.note_revision };
+        }
+      } catch (error) {
+        if (error.code !== "note_changed" && error.status !== 0 && !(error.status >= 500)) throw error;
+      }
+      // Check for a committed write before handling a conflict or a lost response.
+      // Never refresh the revision from a malformed reply or repeat a write here.
+      if (!comparison.isConnected) return null;
       const latest = await get(path);
       if (!comparison.isConnected) return null;
+      if (!hasRevision(latest) || typeof latest.note !== "string" ||
+          (latest.note !== text && latest.note === original)) {
+        throw new Error("상담 기록 저장을 확인할 수 없습니다. 작성한 내용은 입력란에 남아 있습니다.");
+      }
+      if (latest.note === text) return { text, revision: latest.note_revision };
       mount(comparison,
         h("strong", { role: "alert" }, "다른 화면에서 저장한 기록이 있습니다."),
         h("p", {}, "작성 중인 내용은 입력란에 남아 있습니다. 아래 최신 기록과 비교한 뒤 계속 작성하세요."),

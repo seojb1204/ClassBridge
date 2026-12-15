@@ -17,8 +17,12 @@ def test_shared_editor_preserves_notes_and_allows_outcome_correction(server, bro
     writes = []
 
     def write(route):
-        writes.append((route.request.url, route.request.post_data_json))
-        route.fulfill(json={})
+        url, data = route.request.url, route.request.post_data_json
+        writes.append((url, data))
+        if url.endswith("/outcome"):
+            route.fulfill(json={"id": 2, "status": data["outcome"], "slot": {"id": 99}})
+        else:
+            route.fulfill(json={"id": 1, "professor_note": data["note"], "note_revision": "a" * 64})
 
     page.route("**/api/bookings/*/note", write)
     page.route("**/api/bookings/*/outcome", write)

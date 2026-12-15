@@ -15,6 +15,52 @@ def portal(route):
     route.fulfill(status=200, content_type="text/html", body="<html>Network login</html>")
 
 
+def test_note_requires_the_same_booking_and_text_or_a_fresh_read(server, browser):  # noqa: F811
+    base, _ = server
+    staff = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
+    booking = request(staff, "POST", "/api/bookings", {
+        "start_at": f"{future_day(5)}T15:00:00+09:00", "end_at": f"{future_day(5)}T15:30:00+09:00",
+        "applicant_name": "가상학생 온유",
+    })
+    page = staff.page
+    staff.go("/bookings")
+    row = page.locator(f'tr[data-booking-id="{booking["id"]}"]')
+    row.get_by_role("button", name="예약·상담 상세").click()
+    path = f"/api/bookings/{booking['id']}/note"
+    note = page.get_by_label("교수자 상담 기록", exact=True)
+    save = page.get_by_role("button", name="기록 저장", exact=True)
+    draft = "진로 상담 후 다음 학기에 진행 상황을 확인하기로 함"
+    note.fill(draft)
+    writes = []
+    page.on("request", lambda r: writes.append(r.url) if r.method == "PUT" and r.url.endswith(path) else None)
+    def respond(value):
+        return lambda route: route.fulfill(json=value)
+
+    for n, reply in enumerate([{}, dict(booking, id=booking["id"] + 1, professor_note=draft), booking], 1):
+        page.route("**" + path, respond(reply), times=1)
+        save.click()
+        expect(page.locator(".toast-error")).to_contain_text("작성한 내용", timeout=2500)
+        expect(page.locator(".toast-success")).to_have_count(0)
+        expect(note).to_have_value(draft)
+        assert request(staff, "GET", path)["note"] == "" and len(writes) == n
+        page.locator(".toast-error").click()
+
+    def missing_reply(route):
+        assert route.fetch().status == 200
+        route.fulfill(status=204)
+
+    page.route("**" + path, missing_reply, times=1)
+    save.click()
+    staff.toast("상담 기록을 저장했습니다.")
+    expect(note).to_have_value(draft)
+    assert request(staff, "GET", path)["note"] == draft and len(writes) == 4
+    note.fill("다음 학기 중간 점검 완료")
+    save.click()
+    staff.toast("상담 기록을 저장했습니다.")
+    assert request(staff, "GET", path)["note"] == "다음 학기 중간 점검 완료"
+    staff.close()
+
+
 @pytest.mark.parametrize("malformed", ["html", "empty", "object"])
 def test_session_never_shows_an_empty_screen_on_invalid_success(server, browser, malformed):  # noqa: F811
     base, _ = server
