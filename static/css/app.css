@@ -305,8 +305,25 @@ code { font-size: .78rem; word-break: break-all; }
 .desktop-help-link, .brand { white-space: nowrap; }
 .support-guide, .support-list { margin-top: 1rem; }
 .support-list { margin-bottom: 1rem; }
-.support-title { overflow-wrap: anywhere; }
-.support-thread { max-width: 900px; }
+.support-title, .support-meta, .support-thread, .support-thread + form { overflow-wrap: anywhere; min-width: 0; }
+.support-thread, .support-meta, .support-feedback, .support-thread + form { max-width: 900px; }
+.support-thread .panel { margin-block: .65rem; padding: .9rem 1rem; scroll-margin-block: 10rem 6rem; }
+.support-thread .developer-reply { border-left: 4px solid var(--primary); }
+.support-thread .pre { margin: .6rem 0 0; }
+.support-meta p { margin: .35rem 0; }
+.support-meta .toolbar, .support-meta .field { margin-bottom: 0; }
+.support-meta > div > button { margin-top: .6rem; }
+.support-feedback p, .support-filters { scroll-margin-block: 10rem 6rem; }
+.support-filters { margin-top: .8rem; align-items: center; gap: .5rem 1rem; }
+.support-filters select { width: auto; }
+.support-filters .check { min-height: 44px; }
+.support-pages { justify-content: center; align-items: center; }
+.support-list .support-title { display: flex; align-items: center; min-height: 44px; }
+.support-list .card { min-width: 0; }
+.support-list .card:has(.booked) { border-left: 4px solid var(--primary); }
+@media (max-width: 720px) {
+  .support-thread .panel, .support-filters, .support-feedback p { scroll-margin-top: 4rem; }
+}
 @media (min-width: 721px) and (max-width: 1200px) { .userbox .who { display: none; } }
 @media (max-width: 720px) {
   .nav .mobile-help-link { display: block; }

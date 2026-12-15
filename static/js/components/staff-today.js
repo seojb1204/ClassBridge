@@ -1,4 +1,5 @@
 import { bookingPage, get } from '../api.js';
+import { supportCounts } from '../support-counts.js';
 import { can, feature } from '../state.js';
 import { todayKst } from '../time.js';
 import { h } from '../ui.js';
@@ -20,7 +21,7 @@ export function staffToday(onRefresh = () => {}) {
       can('support:manage') ? '#/help/inbox' : '#/help/mine', '/api/support/counts',
       data => can('support:manage') ? data.inbox : data.mine]);
     const results = await Promise.allSettled(entries.map(async ([label, href, url, count]) => {
-      const value = count ? count(await get(url)) : (await bookingPage(url)).total;
+      const value = count ? count(await (url === '/api/support/counts' ? supportCounts() : get(url))) : (await bookingPage(url)).total;
       if (!Number.isInteger(value) || value < 0) throw new Error('잘못된 집계 응답');
       return { label, href, count: value };
     }));

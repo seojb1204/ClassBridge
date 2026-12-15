@@ -1,15 +1,14 @@
 """Account-linked private support, with ownership checked on every operation."""
 import re
-from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import AwareDatetime, BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require
-from app.core.errors import Forbidden, NotFound
+from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.permissions import P
 from app.db import get_db, utcnow
 from app.models import User
@@ -38,6 +37,18 @@ class TicketIn(MessageIn):
     # Only an internal route, never full URLs, queries, cookies or diagnostics.
     page_path: str = Field(default="", max_length=200, pattern=r"^(?:/[A-Za-z0-9_/-]*)?$")
 
+    @field_validator("page_path")
+    @classmethod
+    def known_page(cls, value):
+        # Only keep navigable internal paths. Public links can carry credentials.
+        if value and not re.fullmatch(
+                r"/(?:booking|my-bookings|personal|inbox(?:/[1-9]\d{0,9})?|bookings(?:/today)?|"
+                r"slots(?:/new)?|announcement|staff/(?:insights|today)|suggestions|"
+                r"admin/(?:settings|audit|users)|surveys(?:/edit/new|/(?:edit|take|results)/[1-9]\d{0,9})?)?",
+                value):
+            raise ValueError("공유 링크가 아닌 서비스 화면 경로만 첨부할 수 있습니다")
+        return value
+
     @field_validator("title")
     @classmethod
     def title_clean(cls, value):
@@ -45,11 +56,21 @@ class TicketIn(MessageIn):
 
 
 class ReadIn(BaseModel):
-    updated_at: datetime
+    updated_at: AwareDatetime
+
+
+class ReplyIn(MessageIn):
+    expected_updated_at: AwareDatetime | None = None
 
 
 class StatusIn(BaseModel):
     status: Status
+    expected_updated_at: AwareDatetime | None = None
+
+
+def _check_version(item, expected):
+    if expected is not None and item.updated_at != expected:
+        raise Conflict("새로운 내용이 있습니다. 확인 후 다시 시도해 주세요.", code="stale_ticket")
 
 
 def _scope(p, inbox):
@@ -63,7 +84,7 @@ def _ticket(db, p, tid, inbox, lock=False):
     if not inbox:
         stmt = stmt.where(SupportTicket.owner_id == p.user.id)
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     item = db.scalar(stmt)
     if item is None:
         raise NotFound("문의를 찾을 수 없습니다")
@@ -78,22 +99,32 @@ def _summary(item, inbox=False):
 
 @router.get("/counts")
 def counts(p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
-    mine = db.scalar(select(func.count()).select_from(SupportTicket).where(
-        SupportTicket.owner_id == p.user.id, SupportTicket.owner_unread.is_(True)))
-    inbox = db.scalar(select(func.count()).select_from(SupportTicket).where(
-        SupportTicket.developer_unread.is_(True))) if p.can(P.SUPPORT_MANAGE) else 0
-    return {"mine": mine, "inbox": inbox}
+    mine = select(func.count()).select_from(SupportTicket).where(
+        SupportTicket.owner_id == p.user.id, SupportTicket.owner_unread.is_(True))
+    if not p.can(P.SUPPORT_MANAGE):
+        return {"mine": db.scalar(mine), "inbox": 0}
+    inbox = select(func.count()).select_from(SupportTicket).where(SupportTicket.developer_unread.is_(True))
+    own, queue = db.execute(select(mine.scalar_subquery(), inbox.scalar_subquery())).one()
+    return {"mine": own, "inbox": queue}
 
 
 @router.get("/tickets")
-def tickets(inbox: bool = False, offset: int = Query(0, ge=0),
+def tickets(response: Response, inbox: bool = False, offset: int = Query(0, ge=0, le=2_147_483_647),
+            unread_only: bool = False, status: Status | None = None,
             p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     _scope(p, inbox)
     stmt = select(SupportTicket)
     if not inbox:
         stmt = stmt.where(SupportTicket.owner_id == p.user.id)
-    items = db.scalars(stmt.order_by(SupportTicket.updated_at.desc(), SupportTicket.id.desc()).offset(offset).limit(50))
-    return [_summary(item, inbox) for item in items]
+    if unread_only:
+        unread = SupportTicket.developer_unread if inbox else SupportTicket.owner_unread
+        stmt = stmt.where(unread.is_(True))
+    if status is not None:
+        stmt = stmt.where(SupportTicket.status == status)
+    ordered = stmt.order_by(SupportTicket.updated_at.desc(), SupportTicket.id.desc())
+    items = db.scalars(ordered.offset(offset).limit(51)).all()
+    response.headers["X-Has-More"] = "true" if len(items) > 50 else "false"
+    return [_summary(item, inbox) for item in items[:50]]
 
 
 @router.post("/tickets", status_code=201)
@@ -134,9 +165,10 @@ def mark_read(tid: int, body: ReadIn, inbox: bool = False,
 
 
 @router.post("/tickets/{tid}/messages", status_code=201)
-def respond(tid: int, body: MessageIn, request: Request, inbox: bool = False,
+def respond(tid: int, body: ReplyIn, request: Request, inbox: bool = False,
             p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     item = _ticket(db, p, tid, inbox, lock=True)
+    _check_version(item, body.expected_updated_at)
     request.app.state.support_limiter.hit(str(p.user.id))
     db.add(SupportMessage(ticket_id=tid, is_developer=inbox, content=body.content))
     item.updated_at = utcnow()
@@ -156,6 +188,7 @@ def respond(tid: int, body: MessageIn, request: Request, inbox: bool = False,
 @router.put("/tickets/{tid}/status", status_code=204)
 def status(tid: int, body: StatusIn, p: Principal = Depends(require(P.SUPPORT_MANAGE)), db: Session = Depends(get_db)):
     item = _ticket(db, p, tid, True, lock=True)
+    _check_version(item, body.expected_updated_at)
     if item.status != body.status:
         item.status = body.status
         item.updated_at = utcnow()

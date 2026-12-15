@@ -1,5 +1,6 @@
 // 학생: 내 예약 목록 · 취소
 import { watchRefresh } from "../live-refresh.js";
+import { supportCounts } from "../support-counts.js";
 import { get, post } from "../api.js";
 import { downloadConsultationIcs } from "../calendar-ics.js";
 import { bookingDeadline } from "../components/booking-deadline.js";
@@ -13,9 +14,17 @@ export async function render(root) {
 }
 
 async function draw(root) {
-  let list, counts;
+  let list;
+  const support = h("a", { class: "notice", href: "#/help/mine", hidden: true });
+  // The appointments must remain available when the optional help counter is slow.
+  supportCounts().then(counts => {
+    if (counts.mine) {
+      support.textContent = `문의 답변·상태 변경 ${counts.mine}건 확인하기`;
+      support.hidden = false;
+    }
+  }).catch(() => {});
   try {
-    [list, counts] = await Promise.all([get("/api/bookings/mine"), get("/api/support/counts").catch(() => ({mine: 0}))]);
+    list = await get("/api/bookings/mine");
   } catch (error) {
     mount(root, h("h1", {}, "내 예약"), h("p", { class: "error-box", role: "alert" }, error.message),
       h("button", { class: "btn", onclick: () => draw(root) }, "다시 시도"));
@@ -24,7 +33,7 @@ async function draw(root) {
   if (!root.isConnected) return;
   list.sort((a, b) => Number(b.status === "booked") - Number(a.status === "booked"));
   mount(root, h("div", { class: "page-head" }, h("h1", {}, "내 예약")),
-    counts.mine ? h("a", { class: "notice", href: "#/help/mine" }, `문의 답변·상태 변경 ${counts.mine}건 확인하기`) : null,
+    support,
     list.length ? h("div", { class: "cards" }, list.map((b) => item(root, b))) : h("div", {}, empty("예약 내역이 없습니다."), h("a", { class: "btn primary", href: "#/booking" }, "상담 예약하기")));
 }
 

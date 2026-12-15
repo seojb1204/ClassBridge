@@ -5,6 +5,7 @@ import { initializePwa, installButton } from "./pwa.js";
 // 앱 시작점: 로그인 확인 → 메뉴 구성 → 라우터 시작
 import { ApiError, get } from "./api.js";
 import { bindSession, logout } from "./session.js";
+import { refreshBadge } from "./support-counts.js";
 import { go, navItems, resolve, route } from "./router.js";
 import { can, feature, state } from "./state.js";
 import { h, mount } from "./ui.js";
@@ -160,11 +161,15 @@ function renderChrome() {
     nav.querySelectorAll(".nav-group").forEach(group => { group.open = event.matches; group.querySelector("summary").tabIndex = event.matches ? -1 : 0; });
   });
   renderMobileTabs();
-  support.rememberSource();
-  support.refreshCounts();
-  window.addEventListener("hashchange", () => { nav.classList.remove("open"); renderMobileTabs(); support.rememberSource(); support.refreshCounts(); });
-  window.addEventListener("focus", support.refreshCounts);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) support.refreshCounts(); });
+  const onRoute = () => {
+    support.rememberSource();
+    // These destinations already refresh the badge as part of their own load.
+    if (!/^#\/(help(?:\/|$)|my-bookings$|surveys\/public\/)/.test(location.hash)) refreshBadge();
+  };
+  onRoute();
+  window.addEventListener("hashchange", () => { nav.classList.remove("open"); renderMobileTabs(); onRoute(); });
+  window.addEventListener("focus", refreshBadge);
+  document.addEventListener("visibilitychange", refreshBadge);
 }
 
 async function start() {

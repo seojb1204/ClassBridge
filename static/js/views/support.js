@@ -1,9 +1,10 @@
 import { copySiteLink, siteQrButton } from "../components/site-share.js";
-import { get, post, put } from "../api.js";
+import { api, get, post, put } from "../api.js";
 import { can } from "../state.js";
-import { go } from "../router.js";
+import { go, supportSource } from "../router.js";
+import { supportCounts } from "../support-counts.js";
 import { fmtDateTime } from "../time.js";
-import { badge, busy, empty, errorToast, field, h, mount, select, toast } from "../ui.js";
+import { badge, busy, errorToast, field, h, mount, select, toast } from "../ui.js";
 
 const categories = [["bug", "오류 신고"], ["feature", "기능 제안"], ["help", "사용 방법"]];
 const labels = Object.fromEntries(categories);
@@ -13,20 +14,7 @@ let sourcePath = "/";
 
 export function rememberSource() {
   const path = location.hash.replace(/^#/, "") || "/";
-  if (!path.startsWith("/help") && /^\/[A-Za-z0-9_/-]*$/.test(path)) sourcePath = path.slice(0, 200);
-}
-
-export async function refreshCounts() {
-  try {
-    const counts = await get("/api/support/counts");
-    document.querySelectorAll(".support-count").forEach((el) => {
-      const n = counts.mine + counts.inbox;
-      el.textContent = n ? ` ${n}` : "";
-      el.hidden = !n;
-      el.setAttribute("aria-label", `미확인 문의 및 답변 ${n}건`);
-    });
-    document.querySelectorAll(".support-inbox-count").forEach((el) => { el.textContent = `미확인 ${counts.inbox}건`; });
-  } catch { /* Help stays available if only the counter request fails. */ }
+  sourcePath = supportSource(path) ?? sourcePath;
 }
 
 export function helpLink(className = "") {
@@ -35,6 +23,7 @@ export function helpLink(className = "") {
 }
 
 export async function renderHome(root) {
+  listStates.clear();
   mount(root, h("div", { class: "page-head" }, h("h1", {}, "도움말 · 문의")),
     h("p", { class: "muted" }, "ClassBridge 사용 중 불편한 점이나 개선 아이디어를 개발자에게 알려 주세요."),
     h("div", { class: "cards" },
@@ -54,7 +43,7 @@ export async function renderHome(root) {
       h("p", { class: "muted" }, "개발자 역할 계정에만 보입니다. 받은 문의에 답변하고 처리 상태를 관리합니다."),
       h("div", { class: "actions" }, h("span", { class: "badge support-inbox-count" }),
         h("a", { class: "btn", href: "#/help/inbox" }, "개발자 문의함"))) : null);
-  await refreshCounts();
+  supportCounts().catch(() => {});
 }
 
 export function renderNew(root) {
@@ -76,6 +65,8 @@ export function renderNew(root) {
     try {
       const item = await post("/api/support/tickets", { category: category.value, title: title.value,
         content: content.value, page_path: pagePath });
+      if (!root.isConnected) return;
+      listStates.delete("/help/tickets");
       toast("문의가 접수되었습니다. 내 문의에서 답변을 확인하세요.", "success");
       go(`/help/tickets/${item.id}`);
     } catch (err) { errorToast(err); }
@@ -83,56 +74,200 @@ export function renderNew(root) {
   mount(root, h("div", { class: "page-head" }, h("h1", {}, "개발자에게 문의")), form);
 }
 
-export async function renderList(root, inbox = false, offset = 0) {
-  const items = await get(`/api/support/tickets?inbox=${inbox}&offset=${offset}`);
+const listStates = new Map();
+export async function renderList(root, inbox = false) {
   const base = inbox ? "/help/inbox" : "/help/tickets";
+  const initial = listStates.get(base) || { offset: 0, status: "", unread: false };
+  const status = select([["", "전체 상태"], ...statuses], initial.status);
+  status.setAttribute("aria-label", "처리 상태 필터");
+  const unread = h("input", { type: "checkbox", checked: initial.unread });
+  const results = h("div", { class: "support-results" });
+  let version = 0;
+  async function show(offset) {
+    const attempt = ++version;
+    const filter = { offset, status: status.value, unread: unread.checked };
+    const params = new URLSearchParams({ inbox, offset, unread_only: filter.unread });
+    if (filter.status) params.set("status", filter.status);
+    let more = false;
+    results.setAttribute("aria-busy", "true");
+    mount(results, h("p", { class: "muted", role: "status" }, "문의를 불러오는 중…"));
+    try {
+      const items = await api(`/api/support/tickets?${params}`, {
+        onHeaders: headers => { more = headers.get("X-Has-More") === "true"; },
+      });
+      if (!results.isConnected || version !== attempt) return;
+      if (!items.length && offset > 0) return show(0);
+      listStates.set(base, filter);
+      const filtered = filter.status || filter.unread;
+      const pages = h("div", { class: "toolbar support-pages" },
+        h("button", { class: "btn", disabled: offset === 0, onclick: () => show(offset - 50) }, "이전"),
+        h("span", {}, `${Math.floor(offset / 50) + 1} 페이지`),
+        h("button", { class: "btn", disabled: !more, onclick: () => show(offset + 50) }, "다음"));
+      mount(results, h("p", { class: "muted", role: "status" }, items.length
+        ? `${offset + 1}–${offset + items.length}건 표시 · 최근 변경순`
+        : filtered ? "조건에 맞는 문의가 없습니다." : "문의가 없습니다."),
+      items.length ? h("div", { class: "cards support-list" }, items.map(item => h("article", { class: "card" },
+        h("div", { class: "row" }, badge(labels[item.category]), badge(statusLabels[item.status], item.status)),
+        h("a", { href: `#${base}/${item.id}`, class: "support-title" }, item.title),
+        item.unread ? h("span", { class: "badge booked" }, inbox ? "미확인" : "새 답변·변경") : null,
+        h("small", { class: "muted" }, fmtDateTime(item.updated_at))))) : null,
+      more || offset > 0 ? pages : null);
+      if (attempt > 1) root.querySelector(".support-filters").scrollIntoView({ block: "nearest" });
+    } catch (err) {
+      if (version === attempt) mount(results, h("p", { class: "error-box", role: "alert" }, err.message),
+        h("button", { class: "btn", onclick: () => show(offset) }, "다시 시도"));
+    } finally {
+      if (version === attempt) {
+        results.removeAttribute("aria-busy");
+      }
+    }
+  }
+  for (const control of [status, unread]) control.addEventListener("change", () => show(0));
   mount(root, h("div", { class: "page-head" }, h("h1", {}, inbox ? "개발자 문의함" : "내 문의"),
     h("a", { class: "btn", href: "#/help" }, "도움말 · 문의")),
     inbox ? h("p", { class: "muted" }, "미확인 수는 관리자가 아직 확인하지 않은 문의 수입니다. 처리 상태와는 별개입니다.") :
       h("a", { class: "btn primary", href: "#/help/new" }, "문의 작성"),
-    items.length ? h("div", { class: "cards support-list" }, items.map((item) => h("article", { class: "card" },
-      h("div", { class: "row" }, badge(labels[item.category]), badge(statusLabels[item.status], item.status)),
-      h("a", { href: `#${base}/${item.id}`, class: "support-title" }, item.title),
-      item.unread ? h("span", { class: "badge booked" }, inbox ? "미확인" : "새 답변·변경") : null,
-      h("small", { class: "muted" }, fmtDateTime(item.updated_at))))) : empty("문의가 없습니다."),
-    h("div", { class: "toolbar" },
-      h("button", { class: "btn", disabled: offset === 0, onclick: () => renderList(root, inbox, offset - 50).catch(errorToast) }, "이전"),
-      h("span", {}, `${Math.floor(offset / 50) + 1} 페이지`),
-      h("button", { class: "btn", disabled: items.length < 50, onclick: () => renderList(root, inbox, offset + 50).catch(errorToast) }, "다음")));
-  await refreshCounts();
+    h("div", { class: "toolbar support-filters" }, status, h("label", { class: "check" }, unread, "미확인만"),
+      h("button", { class: "btn", onclick: () => {
+        status.value = ""; unread.checked = false; show(0);
+      } }, "전체 보기")), results);
+  supportCounts().catch(() => {});
+  await show(initial.offset);
 }
 
 export async function renderDetail(root, { id }, inbox = false) {
   const path = `/api/support/tickets/${id}`;
   const query = `?inbox=${inbox}`;
-  const item = await get(path + query);
-  const content = h("textarea", { required: true, rows: 5, maxlength: 4000 });
+  const destination = location.hash;
+  const active = () => root.isConnected && location.hash === destination;
+  let item = await get(path + query);
+  if (!active()) return;
+  const feedback = h("div", { class: "support-feedback" });
+  const readError = h("div", {});
+  const thread = h("div", { class: "support-thread" });
+  const jump = h("button", { class: "btn", onclick: () => {
+    const last = thread.lastElementChild;
+    if (!last) return;
+    last.tabIndex = -1;
+    last.focus({ preventScroll: true });
+    last.scrollIntoView({ block: "start" });
+  } }, "최근 메시지로");
+  const jumpArea = h("div", {});
+  const statusBadge = h("span", {});
+  const reopen = h("p", { class: "hint" }, "추가 내용을 보내면 다시 접수됩니다.");
+  const content = h("textarea", { required: true, rows: 4, maxlength: 4000 });
   const send = h("button", { class: "btn primary", type: "submit" }, inbox ? "답변 보내기" : "추가 내용 보내기");
-  const form = h("form", { class: "panel" }, field(inbox ? "개발자 답변" : "추가 내용", content),
-    h("p", { class: "hint" }, "최대 4,000자. 비밀번호·인증번호·개인 상담 기록은 보내지 마세요."),
-    !inbox && item.status === "completed" ? h("p", { class: "hint" }, "추가 내용을 보내면 다시 접수됩니다.") : null, send);
-  form.addEventListener("submit", busy(send, async (event) => {
-    event.preventDefault();
-    try { await post(path + "/messages" + query, { content: content.value }); await renderDetail(root, { id }, inbox); }
-    catch (err) { errorToast(err); }
-  }));
   const statusSelect = select(statuses, item.status);
   statusSelect.setAttribute("aria-label", "처리 상태");
   const saveStatus = h("button", { class: "btn" }, "상태 저장");
-  saveStatus.addEventListener("click", busy(saveStatus, async () => {
-    try { await put(path + "/status", { status: statusSelect.value }); await renderDetail(root, { id }, inbox); }
-    catch (err) { errorToast(err); }
-  }));
-  mount(root, h("div", { class: "page-head" }, h("h1", { class: "support-title" }, item.title),
-    h("a", { class: "btn", href: inbox ? "#/help/inbox" : "#/help/mine" }, "목록으로")),
-    h("div", { class: "panel" }, badge(labels[item.category]), " ", badge(statusLabels[item.status], item.status),
-      h("p", { class: "muted" }, `접수 ${fmtDateTime(item.created_at)} · 첨부 화면 #${item.page_path || "/"}`),
-      inbox ? h("p", {}, `작성자: ${item.owner.name} (${item.owner.email})`) : null,
-      inbox ? h("div", { class: "toolbar" }, field("처리 상태", statusSelect), saveStatus) : null),
-    h("div", { class: "support-thread" }, item.messages.map((message) => h("section", { class: "panel" },
+  const form = h("form", { class: "panel" }, field(inbox ? "개발자 답변" : "추가 내용", content),
+    h("p", { class: "hint" }, "최대 4,000자. 비밀번호·인증번호·개인 상담 기록은 보내지 마세요."),
+    reopen, send);
+  const current = () => form.isConnected && active();
+  let writing = false;
+  let mustReload = false;
+  function updateControls() {
+    send.disabled = saveStatus.disabled = statusSelect.disabled = writing || mustReload;
+    content.readOnly = writing;
+  }
+
+  async function markRead() {
+    if (!current()) return;
+    if (document.hidden) {
+      document.addEventListener("visibilitychange", markRead, { once: true });
+      return;
+    }
+    mount(readError);
+    const seen = item;
+    try {
+      if (seen.unread) {
+        await post(path + "/read" + query, { updated_at: seen.updated_at });
+        seen.unread = false;
+        supportCounts(true).catch(() => {});
+      } else supportCounts().catch(() => {});
+    } catch {
+      if (!current() || seen !== item) return;
+      mount(readError, h("p", { role: "alert" }, "문의는 열렸지만 읽음 표시를 저장하지 못했습니다."),
+        h("button", { class: "btn", onclick: markRead }, "읽음 표시 다시 시도"));
+    }
+  }
+
+  function paint() {
+    mount(statusBadge, badge(statusLabels[item.status], item.status));
+    mount(jumpArea, item.messages.length > 3 ? jump : null);
+    statusSelect.value = item.status;
+    reopen.hidden = inbox || item.status !== "completed";
+    mount(thread, item.messages.map(message => h("section", { class: "panel" + (message.is_developer ? " developer-reply" : "") },
       h("strong", {}, message.is_developer ? "개발자 답변" : "문의 작성자"),
       h("small", { class: "muted" }, ` · ${fmtDateTime(message.created_at)}`),
-      h("p", { class: "pre" }, message.content)))), form);
-  await post(path + "/read" + query, { updated_at: item.updated_at });
-  await refreshCounts();
+      h("p", { class: "pre" }, message.content))));
+  }
+
+  async function reload(message, changed) {
+    if (!current()) return;
+    try {
+      const latest = await get(path + query);
+      if (!current()) return;
+      item = latest;
+      mustReload = false;
+      updateControls();
+      paint();
+      mount(feedback, h("p", {
+        class: "notice " + (changed ? "support-changed" : "success"),
+        role: changed ? "alert" : "status", tabindex: -1,
+      }, message));
+      if (changed) feedback.firstChild.focus();
+      else if (!content.value) thread.lastElementChild?.scrollIntoView({ block: "nearest" });
+      await markRead();
+    } catch {
+      if (!current()) return;
+      // A successful send followed by a failed read must not offer to submit the same message twice.
+      mustReload = true;
+      updateControls();
+      const retry = h("button", { class: "btn" }, "대화 다시 불러오기");
+      retry.addEventListener("click", busy(retry, () => reload(message, changed)));
+      mount(feedback, h("p", { class: "error-box", role: "alert" },
+        message + " 최신 대화를 불러오지 못했습니다. 다시 확인해 주세요."),
+      retry);
+      retry.focus();
+    }
+  }
+
+  async function write(reply) {
+    if (writing || mustReload || !current()) return;
+    if (reply && !content.value.trim()) {
+      toast("내용을 입력하세요.", "error");
+      content.focus();
+      return;
+    }
+    writing = true;
+    updateControls();
+    const checked = { expected_updated_at: item.updated_at };
+    try {
+      if (reply) {
+        await post(path + "/messages" + query, { ...checked, content: content.value });
+        content.value = "";
+      } else await put(path + "/status", { ...checked, status: statusSelect.value });
+      await reload(reply ? "메시지를 보냈습니다." : "처리 상태를 저장했습니다.", false);
+    } catch (err) {
+      if (!current()) return;
+      if (err.code === "stale_ticket") {
+        await reload("새로운 내용이 있어 요청을 중단했습니다. 작성 중인 내용은 유지됩니다. 최신 대화를 확인한 뒤 다시 시도해 주세요.", true);
+      } else errorToast(err);
+    } finally {
+      writing = false;
+      updateControls();
+    }
+  }
+  form.addEventListener("submit", event => { event.preventDefault(); write(true); });
+  saveStatus.addEventListener("click", () => write(false));
+  paint();
+  mount(root, h("div", { class: "page-head" }, h("h1", { class: "support-title" }, item.title),
+    h("a", { class: "btn", href: inbox ? "#/help/inbox" : "#/help/mine" }, "목록으로")),
+    h("div", { class: "panel support-meta" }, badge(labels[item.category]), " ", statusBadge,
+      h("p", { class: "muted" }, `접수 ${fmtDateTime(item.created_at)} · 첨부 화면 #${item.page_path || "/"}`),
+      inbox ? h("p", {}, `작성자: ${item.owner.name} (${item.owner.email})`) : null,
+      inbox ? h("div", { class: "toolbar" }, field("처리 상태", statusSelect), saveStatus) : null, readError, jumpArea),
+    feedback, thread, form);
+  await markRead();
 }

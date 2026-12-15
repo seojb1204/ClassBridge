@@ -42,6 +42,13 @@ function lookup(path) {
   return null;
 }
 
+export function supportSource(path) {
+  if (path.startsWith("/help")) return null;
+  const match = lookup(path);
+  if (!match || match.params.token || (match.r.perm && !can(match.r.perm))) return "/";
+  return path;
+}
+
 function selectSection(path) {
   const section = "/" + path.split("/")[1];
   document.querySelectorAll("#nav a, #mobile-tabs a, #userbox a").forEach(link => {
