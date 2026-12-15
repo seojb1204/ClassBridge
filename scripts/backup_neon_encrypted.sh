@@ -13,6 +13,9 @@ command -v gpg >/dev/null || { echo "gpg is not installed" >&2; exit 2; }
 gpg --batch --list-keys "$BACKUP_GPG_RECIPIENT" >/dev/null 2>&1 ||
   { echo "GPG public key is unavailable; aborting" >&2; exit 2; }
 
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/postgres_env.sh"
+configure_postgres DATABASE_URL_DIRECT
 mkdir -p -- "$BACKUP_DIR"
 timestamp="$(date -u +%Y%m%dT%H%M%SZ)"
 dest="$BACKUP_DIR/classbridge-staging-$timestamp.dump.gpg"
@@ -22,7 +25,7 @@ if [[ -e "$dest" ]]; then
 fi
 
 # The plaintext dump stays in a pipe, not on disk.
-if ! pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL_DIRECT" |
+if ! pg_dump --no-password --format=custom --no-owner --no-acl |
     gpg --batch --yes --trust-model always --encrypt --recipient "$BACKUP_GPG_RECIPIENT" --output "$dest"; then
   rm -f -- "$dest"
   echo "Backup command failed; no backup retained" >&2

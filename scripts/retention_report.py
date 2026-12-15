@@ -31,7 +31,8 @@ def main() -> None:
         return
     print(f"보관기간 {report['retention_days']}일 초과 기록 (기준 시각 {report['cutoff']})")
     for key, label in [("bookings", "예약·상담 기록"), ("suggestions", "건의"), ("surveys", "설문"),
-                       ("support_tickets", "개발자 문의")]:
+                       ("support_tickets", "개발자 문의"),
+                       ("surveys_missing_close_date", "종료 시각 미상 설문"), ("audit_logs", "감사 기록")]:
         item = report[key]
         extra = f" · 가장 오래된 기록 {item['oldest']}" if item.get("oldest") else ""
         ids = f" · 설문 ID {item['ids']}" if item.get("ids") else ""

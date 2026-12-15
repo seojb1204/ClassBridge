@@ -40,6 +40,7 @@ from app.schemas.bookings import (
 from app.schemas.inputs import DbInt, DbText
 from app.services import booking_service as svc
 from app.services import staff_insights as insights_svc
+from app.services.access_audit import record as record_access
 from app.services.booking_revisions import note_revision, slot_revision
 from app.services.settings_service import get_settings
 
@@ -182,38 +183,44 @@ def staff_notes(q: DbText = Query("", max_length=80),
                 offset: DbInt = Query(0, ge=0, le=100000),
                 p: Principal = Depends(require(P.CONSULT_NOTE)),
                 db: Session = Depends(get_db)):
-    return insights_svc.notes(db, q, limit, offset)
+    result = insights_svc.notes(db, q, limit, offset)
+    record_access(db, p.id, "consultation.read", "booking",
+                  ids=[item["booking_id"] for item in result["items"]], fields=["professor_note"])
+    return result
 
 
 @router.post("/staff/notes/search", response_model=ConsultationNotesPage)
 def search_notes(body: NoteSearchIn, p: Principal = Depends(require(P.CONSULT_NOTE)),
                  db: Session = Depends(get_db)):
     """검색어는 주소와 중간 서버의 URL 로그에 남지 않도록 본문으로 받는다."""
-    return insights_svc.notes(db, body.q, body.limit, body.offset)
+    return staff_notes(body.q, body.limit, body.offset, p, db)
 
 
 # ── 예약 관리 (교수자·관리자) ──
-def _staff_page(db: Session, params: StaffBookingFilters, response: Response, q: str = ""):
+def _staff_page(db: Session, params: StaffBookingFilters, response: Response, actor_id: int, q: str = ""):
     s, e = svc.kst_range(params.start, params.days) if params.start else (None, None)
     if params.from_date:
         lower, _ = svc.kst_range(params.from_date, 1)
         s = max(s, lower) if s else lower
     rows, total = svc.search_bookings(db, s, e, params.status, q=q, limit=params.limit, offset=params.offset)
     response.headers["X-Total-Count"] = str(total)
-    return [_staff_out(b, u) for b, u in rows]
+    result = [_staff_out(b, u) for b, u in rows]
+    record_access(db, actor_id, "consultation.read", "booking", ids=[item.id for item in result],
+                  fields=["professor_note", "student_email"])
+    return result
 
 
 @router.get("/bookings", response_model=list[StaffBookingOut])
 def search_bookings(response: Response, params: StaffBookingFilters = Query(),
                     p: Principal = Depends(require(P.BOOKING_MANAGE)), db: Session = Depends(get_db)):
-    return _staff_page(db, params, response)
+    return _staff_page(db, params, response, p.id)
 
 
 @router.post("/bookings/search", response_model=list[StaffBookingOut])
 def find_student_bookings(body: StaffBookingSearchIn, response: Response,
                           p: Principal = Depends(require(P.BOOKING_MANAGE)), db: Session = Depends(get_db)):
     """학생 이름·학번·이메일로 검색한다. 전체 일치 건수는 X-Total-Count로 반환한다."""
-    return _staff_page(db, body, response, body.q)
+    return _staff_page(db, body, response, p.id, body.q)
 
 
 @router.post("/bookings/{booking_id}/outcome", response_model=StaffBookingOut)

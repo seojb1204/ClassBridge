@@ -75,6 +75,8 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
     app.state.support_limiter = RateLimiter([(10, 60), (60, 3600)])
     app.state.public_survey_limiter = RateLimiter([(5, 60), (30, 3600)])
     app.state.ai_limiter = RateLimiter([(10, 3600)])
+    app.state.auth_limiter = RateLimiter([(60, 60), (600, 3600)])
+    app.state.public_survey_ip_limiter = RateLimiter([(60, 60), (300, 3600)])
     app.state.ai_client = build_ai_client(settings)
 
     install_security_headers(app, hsts=settings.is_production)
@@ -181,4 +183,6 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
         def index():
             return FileResponse(STATIC_DIR / "index.html")
 
+    from app.routers.auth import broker
+    broker.install(app)
     return app

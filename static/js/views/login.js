@@ -6,6 +6,11 @@ import { busy, errorToast, field, h, mount } from "../ui.js";
 export async function render(root, reason) {
   const cfg = await get("/api/auth/config");
   const survey = location.hash.match(/^#\/surveys\/take\/([1-9][0-9]{0,9})$/)?.[1];
+  if (cfg.dongseol && !new URLSearchParams(location.search).has('ds') && Date.now()-Number(sessionStorage.dsAttempt||0)>15000) {
+    sessionStorage.dsAttempt = String(Date.now());
+    location.replace('/auth/google/login?passive=1' + (survey ? '&survey=' + survey : ''));
+    return;
+  }
   const parts = [h("h1", {}, "ClassBridge"), h("p", { class: "muted" }, "교수자와 학생을 위한 상담 예약")];
   if (reason === "expired" || reason === "changed") {
     parts.push(h("p", { class: "notice", role: "status" }, "로그인이 만료되었거나 계정 정보가 변경됐습니다. 다시 로그인해 주세요."));
@@ -14,7 +19,7 @@ export async function render(root, reason) {
   }
   if (survey) parts.push(h("p", { class: "notice" }, "이 설문은 로그인 후 참여할 수 있습니다. 로그인하면 해당 설문이 바로 열립니다."));
   const remember = h("input", { type: "checkbox", name: "remember" });
-  if (cfg.google || cfg.dev_login) parts.push(h("label", {}, remember, " 이 기기에서 30일간 로그인 유지"));
+  if (cfg.dongseol || cfg.google || cfg.dev_login) parts.push(h("label", {}, remember, cfg.dongseol ? " 동설과 세 서비스 30일간 로그인 유지" : " 이 기기에서 30일간 로그인 유지"));
   if (cfg.google) {
     const params = new URLSearchParams();
     if (survey) params.set("survey", survey);
@@ -48,6 +53,7 @@ export async function render(root, reason) {
   }
   if (!cfg.google && !cfg.dev_login) parts.push(h("p", { class: "error-box" }, "로그인 방식이 설정되지 않았습니다. 관리자에게 문의하세요."));
   parts.push(h("p", {}, h("a", { href: "/static/about.html" }, "서비스 소개"), " · ", h("a", { href: "/static/terms.html" }, "이용약관")));
+  parts.push(h("a", { class: "ds-return", href: "https://dongseol.whimsicalhake16.chatgpt.site/" }, "← 동설 홈"));
   parts.push(h("div", { class: "actions" }, siteQrButton(), copySiteLink()));
   mount(root, h("div", { class: "login-box panel" }, parts));
 }

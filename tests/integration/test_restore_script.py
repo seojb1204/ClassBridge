@@ -41,6 +41,8 @@ printf 'fixture archive'
         "pg_restore": '''[[ "$*" == *--single-transaction* ]] || exit 91
 [[ "$*" == *--exit-on-error* ]] || exit 92
 [[ "$*" == *--dbname=* ]] || exit 93
+[[ "$*" != *postgresql://* ]] || exit 94
+[[ "$PGDATABASE" == "classbridge_restore_trial" && "$PGHOST" == "restore.example" ]] || exit 95
 cat >/dev/null
 touch "$RESTORE_MARKER"
 exit "${RESTORE_FAIL:-0}"

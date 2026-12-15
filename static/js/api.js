@@ -87,6 +87,9 @@ async function request(path, { method = "GET", body, onHeaders, fileType }, sign
   } catch {
     throw new ApiError(0, "network", "네트워크 오류입니다. 연결을 확인한 뒤 다시 시도하세요.");
   }
+  if (path === "/api/me" && res.ok && res.headers?.get?.("X-Window-Stamp")) {
+    watchWindow(res.headers.get("X-Window-Stamp"));
+  }
   if (res.status === 204 && method !== "GET") return null;
   if (fileType && res.ok) {
     if (res.headers.get("Content-Type")?.split(";")[0] !== fileType) {
@@ -171,4 +174,31 @@ export async function bookingPage(path, body) {
     if (headers.has("X-Total-Count")) total = Number(headers.get("X-Total-Count"));
   } });
   return { rows, total: total ?? rows.length };
+}
+
+let watching = false, ended = false;
+function endWindow() {
+  if (ended) return;
+  ended = true;
+  clearCalendarCache();
+  document.body.replaceChildren();
+  location.replace('/?ds=expired');
+}
+function watchWindow(stamp) {
+  if (watching) return;
+  watching = true;
+  let pending = false;
+  async function check() {
+    if (pending || ended || document.hidden) return;
+    pending = true;
+    try {
+      const res = await fetch('/api/session-window', {cache:'no-store',signal:AbortSignal.timeout(7000)});
+      if (res.status === 401 || (res.ok && (await res.json()).stamp !== stamp)) endWindow();
+    } catch { /* temporary connection loss leaves the form intact */ }
+    finally { pending = false; }
+  }
+  window.addEventListener('pageshow',check);
+  window.addEventListener('focus',check);
+  document.addEventListener('visibilitychange',check);
+  setInterval(check,15000);
 }

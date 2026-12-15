@@ -32,6 +32,7 @@ from app.schemas.surveys import (
 )
 from app.services import feedback_management as management
 from app.services import survey_service as svc
+from app.services.access_audit import record as record_access
 from app.services.settings_service import get_settings
 from app.services.survey_service import QuestionInput
 
@@ -138,7 +139,11 @@ def delete(survey_id: DbInt, p: Principal = Depends(require(P.SURVEY_MANAGE)),
 @router.get("/{survey_id}/results", dependencies=[Depends(feature_on)])
 def results(survey_id: DbInt, p: Principal = Depends(require(P.SURVEY_RESULTS)),
                      db: Session = Depends(get_db)):
-    return svc.results(db, survey_id)
+    result = svc.results(db, survey_id)
+    record_access(db, p.id, "survey.results.read", "survey", survey_id,
+                  ids=[survey_id], fields=["aggregate"] if result["hidden"] else ["aggregate", "responses"],
+                  outcome="threshold_hidden" if result["hidden"] else "provided")
+    return result
 
 
 @router.get("/{survey_id}/export.xlsx", dependencies=[Depends(feature_on)])
@@ -147,6 +152,8 @@ def export(survey_id: DbInt, p: Principal = Depends(require(P.EXPORT)),
     s, header, data, summary = svc.export_rows(db, survey_id)
     content = build_workbook([("요약", ["문항", "선택지", "값"], summary), ("응답", header, data)])
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    record_access(db, p.id, "survey.export", "survey", s.id, ids=[s.id],
+                  fields=["aggregate", "responses"], format="xlsx", outcome="generated")
     return HttpResponse(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         headers={"Content-Disposition": f'attachment; filename="survey-{s.id}-{stamp}.xlsx"'})
 

@@ -1,7 +1,7 @@
 """Public operating notice. Operator details stay in deployment configuration."""
 from html import escape
 
-NOTICE_VERSION = "2026-11-06-v6"
+NOTICE_VERSION = "2026-12-03-v7"
 
 
 def render_notice(settings) -> str:
@@ -14,7 +14,7 @@ content="width=device-width,initial-scale=1">
 <title>ClassBridge 개인정보처리방침</title><link rel="stylesheet"
 href="/static/css/app.css"></head>
 <body><main class="view"><article class="panel">
-<h1>ClassBridge 개인정보처리방침</h1><p>시행일: 2026-11-06 · 버전: {NOTICE_VERSION}</p>
+<h1>ClassBridge 개인정보처리방침</h1><p>시행일: 2026-12-03 · 버전: {NOTICE_VERSION}</p>
 <h2>운영 및 문의</h2><p>개인 운영자: {operator} · 소속:
 {affiliation}</p>
 <p>상담 예약·기록 관리와 선택적인 설문·익명 건의를 위한 서비스입니다. Google 로그인은 계정 소유를 확인하며, 재학
@@ -38,7 +38,10 @@ href="mailto:{contact}">{contact}</a>. 요청자의 본인 여부를 확인한 �
 <li>상담 지원: 교수자가 작성하는 학업·진로·취업 진행사항. 상담 제공에 필요한 범위만
 기록합니다. 학생에게 다른 학생의 정보나 교수자 전용 상담 기록을
 공개하지 않습니다.</li>
-<li>접근 보호: 로그인 세션과 관리자 작업 이력. Google 비밀번호는
+<li>접근 보호: 로그인 세션과 관리자 작업 이력, 상담 기록·설문 결과 열람 및 자료 내보내기 이력.
+접근 이력에는 작업자 계정 식별자, 시각, 대상 기록 식별자, 제공 항목 종류와 파일 형식을 남기며
+상담 원문·설문 응답 내용·검색어·로그인 토큰을 복사하지 않습니다. 익명 제출자의 접근 이력은 만들지 않습니다.
+Google 비밀번호는
 ClassBridge가 받거나 저장하지 않습니다. 로그인 유지를 선택하면 해당 기기의
 세션은 최대 30일간 유효하며 로그아웃하면 종료됩니다.</li>
 <li>선택적 설문: 설문 답변과 중복 제출 방지를 위한 참여 여부를 별도로 저장합니다.
@@ -103,6 +106,8 @@ DB·서버 기록을 대조할 수 있는 경우 작성자가 추정될 수 있�
 불필요한 정보를 삭제합니다. 이전 동의 방식으로 운영할 때 남긴 동의 이력은 계정 이용 기간에
 보관하며, 이번 변경 이후 로그인으로 새로운 동의 이력을 생성하지 않습니다.</p>
 <p>운영자는 기간이 지난 기록을 관리하며, 복구용 사본도 같은 보관 원칙에 따라 관리합니다.</p>
+<p>관리 작업·자료 접근 이력은 보안 점검과 사고 조사 목적으로 최대 365일 보관합니다.
+사고 조사 등 별도 보존 근거가 있는 경우 그 범위와 기간을 기록하여 관리합니다.</p>
 <p>건의·설문의 휴지통 이동은 복원 가능한 숨김 처리이며 영구 삭제가 아닙니다.
 영구 삭제 시 건의 답변 또는 설문 문항·응답·참여 기록을 함께 삭제합니다. 관리 작업 이력에는
 작업자와 대상 식별자를 남기지만 익명 작성자나 응답·건의 내용을 복사하지 않습니다.</p>
@@ -113,16 +118,16 @@ DB·서버 기록을 대조할 수 있는 경우 작성자가 추정될 수 있�
 <h2>서비스 제공업체 및 국외 처리 안내</h2>
 <p>상담 예약 서비스 제공에 필요한 국외 처리위탁·보관은 개인정보 보호법 제28조의8
 제1항 제3호 가목에 따라 이 방침에 공개합니다.</p>
-<p>Render(웹서비스 실행)와 Neon(데이터베이스 저장)을 이용하며, 현재 앱·DB 서버 지역은
-싱가포르입니다. 위 계정·예약·상담 정보와 설문 참여 여부·답변·건의 내용 및 개발자 문의 정보가
+<p>Amazon Web Services의 Lightsail(웹서비스 실행, 대한민국 서울)과
+Neon(데이터베이스 저장, 싱가포르)을 이용합니다.
+위 계정·예약·상담 정보와 설문 참여 여부·답변·건의 내용 및 개발자 문의 정보가
 서비스 이용 시 암호화된 통신으로 해당 서버에
 전송·저장됩니다. 이전 시기는 로그인, 예약 신청·변경 및 상담 기록 저장 등 서비스 이용 시이며,
 설문·건의 정보는 해당 기능 이용 시 이전됩니다.
 이전 방법은 네트워크를 통한 암호화 전송입니다. 이전 항목은 위에 기재한 처리 항목이며,
 웹서비스 실행과 데이터베이스 운영에 이용하고 위 보관기간 내에서 처리합니다.</p>
 <p>제공업체의 처리방침·문의: <a
-href="https://render.com/privacy">Render</a>
-(<a href="mailto:privacy@render.com">privacy@render.com</a>), <a
+href="https://aws.amazon.com/privacy/">Amazon Web Services</a>, <a
 href="https://neon.com/privacy-policy">Neon</a>
 (<a href="mailto:privacy@neon.tech">privacy@neon.tech</a>). Google 로그인은
 <a

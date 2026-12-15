@@ -18,6 +18,7 @@ from app.db import get_db
 from app.infra.excel import build_workbook, printable_text, sanitize_cell
 from app.models import Booking, Slot, User
 from app.schemas.inputs import DbInt
+from app.services.access_audit import record as record_access
 from app.services.booking_service import kst_range
 from app.timeutil import to_kst as as_kst
 
@@ -43,7 +44,7 @@ def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", 
     since, until = kst_range(start, days)
     # Project only the selected columns. Avoid loading the full account, private
     # notes or the booking's eager slot relationship into the identity map.
-    columns = [Slot.start_at, Slot.end_at, func.coalesce(func.nullif(Booking.applicant_name, ""), User.name,
+    columns = [Booking.id, Slot.start_at, Slot.end_at, func.coalesce(func.nullif(Booking.applicant_name, ""), User.name,
                "계정 미연결").label("applicant"), Booking.consultation_type, Booking.consultation_mode,
                Booking.status, Slot.location, Booking.topic]
     if include_numbers:
@@ -79,28 +80,36 @@ def export_consultations(start: date, end: date, format: Literal["xlsx", "csv", 
             row += [b.professor_note]
         rows.append(row)
     filename = f"ClassBridge-{start}-{end}"
+    counts = Counter(LABELS[b.status] for b in items)
+    fields = ["name", "topic"]
+    fields += [name for enabled, name in ((include_numbers, "student_number"),
+                                         (include_contacts, "email"), (include_notes, "professor_note")) if enabled]
+    def audited(response):
+        record_access(db, p.id, "consultation.export", "booking", ids=[b.id for b in items],
+                      fields=fields, format=format, outcome="generated")
+        return response
     if format == "xlsx":
-        counts = Counter(LABELS[b.status] for b in items)
-        return Response(build_workbook([("상담 목록", header, rows), ("상태별 통계", ["상태", "건수"], counts.items())]),
+        workbook = build_workbook([("상담 목록", header, rows), ("상태별 통계", ["상태", "건수"], counts.items())])
+        return audited(Response(workbook,
                         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'})
+                        headers={"Content-Disposition": f'attachment; filename="{filename}.xlsx"'}))
     if format == "csv":
         buf = StringIO()
         writer = csv.writer(buf)
         writer.writerow(header)
         writer.writerows([[sanitize_cell(v) for v in row] for row in rows])
-        return Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'})
+        return audited(Response(buf.getvalue().encode("utf-8-sig"), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{filename}.csv"'}))
     sections = []
     for row in rows:
         values = "".join(f"<dt>{escape(key)}</dt><dd>{escape(printable_text(str(value or '—')))}</dd>"
                          for key, value in zip(header, row, strict=True))
         sections.append(f'<section class="export-record"><dl>{values}</dl></section>')
-    return HTMLResponse(f'''<!doctype html><html lang="ko"><head><meta charset="utf-8">
+    return audited(HTMLResponse(f'''<!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>{filename}</title>
 <link rel="stylesheet" href="/static/css/export.css"></head><body>
 <div class="print-controls"><button id="print-export">PDF 저장 / 인쇄</button>
 <p>인쇄 대상에서 ‘PDF로 저장’을 선택하세요. 내려받은 파일의 보관·공유에 주의해 주세요.</p></div>
 <h1>ClassBridge 상담 자료</h1><p>{start} ~ {end} · {len(rows)}건 · 한국 시간 기준</p>
 {''.join(sections) or '<p>해당 기간의 예약이 없습니다.</p>'}
-<script src="/static/js/export-print.js"></script></body></html>''', headers={"Referrer-Policy": "no-referrer"})
+<script src="/static/js/export-print.js"></script></body></html>''', headers={"Referrer-Policy": "no-referrer"}))

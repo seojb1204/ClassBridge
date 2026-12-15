@@ -12,6 +12,7 @@ from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.abuse import address_key
 from app.core.errors import Forbidden, NotFound
 from app.db import get_db, utcnow
 from app.models import GuestParticipation, Survey
@@ -72,6 +73,7 @@ def read(token: str, request: Request, db: Session = Depends(get_db)):
 
 @router.post("/{token}/responses", status_code=201)
 def submit(token: str, body: SubmitIn, request: Request, db: Session = Depends(get_db)):
+    request.app.state.public_survey_ip_limiter.hit(address_key(request, "public-survey"))
     s = _survey(db, token)
     guest = _guest(request)
     sent = request.headers.get("X-Survey-CSRF", "")

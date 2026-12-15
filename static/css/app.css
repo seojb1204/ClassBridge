@@ -1161,3 +1161,7 @@ button.day-head:hover, button.day-head:focus-visible { background: var(--primary
   .modal:has(.day-picker) { padding: 14px; }
   .day-picker .day-option { padding-inline: 9px; }
 }
+
+.ds-return{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 .75rem;white-space:nowrap;cursor:pointer;color:var(--primary);font:600 .875rem system-ui;border:0;background:transparent;text-decoration:none;border-radius:9px}
+.ds-return:hover,.ds-return:focus-visible{background:var(--primary-weak)}
+@media(max-width:480px){.topbar .ds-return{font-size:13px;padding:0 6px}.topbar{column-gap:6px}}

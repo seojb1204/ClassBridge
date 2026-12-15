@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -21,7 +22,7 @@ from app.core.permissions import P, has_permission
 from app.db import get_db, utcnow
 from app.models import AuthSession, User
 
-SESSION_COOKIE = "cb_session"
+SESSION_COOKIE = "__Host-ds_class" if os.getenv("DS_ORIGIN") else "cb_session"
 CSRF_HEADER = "X-CSRF-Token"
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
@@ -44,7 +45,7 @@ class Principal:
 
 
 def _hash(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
+    return hashlib.sha256((('ds:' if os.getenv('DS_ORIGIN') else '')+token).encode()).hexdigest()
 
 
 def create_session(db: Session, user: User, ttl_hours: int) -> tuple[str, AuthSession]:

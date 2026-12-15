@@ -39,7 +39,7 @@ function registerRoutes() {
   if (["professor", "admin"].includes(state.me.role)) route("/inbox", "booking:manage", inbox.render, "내 알림");
   route("/inbox/:id", "booking:manage", inbox.renderTarget);
   route("/bookings/today", "booking:manage", profBookings.todayBookings);
-  route("/staff/today", "booking:manage", () => go("/bookings"));
+  route("/staff/today", "booking:manage", () => location.replace("#/bookings"));
   // 교수자·관리자
   route("/slots", "slot:manage", profSlots.render, "시간표");
   route("/slots/new", "slot:manage", profSlots.renderRegistration);

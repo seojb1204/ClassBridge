@@ -5,6 +5,35 @@ import { h, mount } from "./ui.js";
 const routes = [];
 let resolution = 0;
 let renderedPath = null;
+const visits = new Map();
+let visit;
+function navigation(path) {
+  if (visit && visit.path !== path) visit.y = window.scrollY;
+  let key = history.state?.cbVisit;
+  const previous = visit;
+  if (!visits.has(key) || visits.get(key).path !== path) {
+    key = crypto.randomUUID();
+    visits.set(key, {path, y: 0, previous: previous?.path, order:(previous?.order??-1)+1});
+    history.replaceState({...history.state, cbVisit:key}, "");
+  }
+  visit = visits.get(key);
+  const parent = path.startsWith("/surveys/") ? "/surveys"
+    : path === "/slots/new" ? "/slots"
+    : path.startsWith("/help/inbox/") ? "/help/inbox"
+    : path.startsWith("/help/tickets/") ? "/help/mine"
+    : path.startsWith("/help/") ? "/help"
+    : path.startsWith("/inbox/") ? "/inbox" : null;
+  document.getElementById("ds-return")?.remove();
+  const back = visit.previous || parent;
+  const control = back ? h("button", {type:"button", onclick: () => {
+    if (visit.previous) history.back();
+    else location.replace("#"+parent);
+  }}, "← 이전") : h("a", {href:"https://dongseol.whimsicalhake16.chatgpt.site/"}, "← 동설 홈");
+  control.className = "ds-return";
+  control.id = "ds-return";
+  document.querySelector(".brand")?.after(control);
+  return visit.y;
+}
 
 // Avoid identifying information (ticket titles, consultation notes) in tab history.
 const titles = {
@@ -65,6 +94,8 @@ function selectSection(path) {
 export async function resolve() {
   const path = location.hash.replace(/^#/, "") || "/";
   const version = ++resolution;
+  history.scrollRestoration = "manual";
+  const top = navigation(path);
   // Each navigation has its own mount target. Older requests may complete out of order.
   const previous = document.getElementById("view");
   const view = previous.cloneNode(false);
@@ -96,7 +127,7 @@ export async function resolve() {
   if (version !== resolution || !view.isConnected || (location.hash.replace(/^#/, "") || "/") !== path) return;
   if (!view.contains(document.activeElement)) view.focus({ preventScroll: true });
   // New destinations start at their heading; in-page calendar redraws keep scroll.
-  if (renderedPath !== path) window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  if (renderedPath !== path) window.scrollTo({ top, left: 0, behavior: "instant" });
   renderedPath = path;
   document.body.dataset.ready = path;
 }

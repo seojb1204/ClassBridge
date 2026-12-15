@@ -28,14 +28,14 @@ def _domain_allowed(settings: Settings, email: str) -> bool:
     return email.rsplit("@", 1)[-1] in settings.allowed_email_domains
 
 
-def login_or_register(db: Session, settings: Settings, ident: VerifiedIdentity) -> User:
+def login_or_register(db: Session, settings: Settings, ident: VerifiedIdentity, *, commit=True) -> User:
     if not ident.email_verified:
         raise Forbidden("이메일 인증이 완료된 Google 계정만 사용할 수 있습니다")
     email = ident.email.strip().lower()
     if settings.staging_mode and email not in settings.staging_allowed_emails:
         raise Forbidden("이 계정은 테스트 환경의 사용 허가 목록에 없습니다")
     user = users_repo.get_by_sub(db, ident.sub)
-    if user is None and settings.staging_mode and not settings.dev_login_enabled:
+    if commit and user is None and settings.staging_mode and not settings.dev_login_enabled:
         # Migrate only the exact legacy development identity of a preapproved
         # staff account; never merge distinct Google accounts by email alone.
         existing = users_repo.get_by_email(db, email)
@@ -77,7 +77,10 @@ def login_or_register(db: Session, settings: Settings, ident: VerifiedIdentity) 
             audit_repo.add(db, None, "user.bootstrap_role", "user", user.id,
                            {"email": email, "from": old, "role": "admin", "source": "env_allowlist_recovery"})
     user.last_login_at = utcnow()
-    db.commit()
+    if commit:
+        db.commit()
+    else:
+        db.flush()
     return user
 
 

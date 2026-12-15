@@ -78,9 +78,10 @@ def set_status(db: Session, suggestion_id: str, status: str, *, expected=None, a
         raise NotFound("건의를 찾을 수 없습니다")
     if expected is not None and expected != s.status:
         raise Conflict("건의 처리 상태가 변경되었습니다. 최신 내용을 확인해 주세요", code="stale_suggestion")
-    if actor and s.status != status:
-        audit.add(db, actor.id, "suggestion.status", "suggestion", suggestion_id, {"status": status})
+    previous = s.status
     s.status = status
+    audit.add(db, actor.id if actor else None, "suggestion.status_change", "suggestion", s.id,
+                   {"from": previous, "to": status})
     db.commit()
     return s
 

@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy.orm import Session
 
+from app.core.abuse import address_key
 from app.core.auth import (
     SESSION_COOKIE,
     Principal,
@@ -26,11 +27,14 @@ from app.core.errors import Conflict, Forbidden, NotFound, Unauthorized
 from app.core.identity import VerifiedIdentity
 from app.core.permissions import permissions_for
 from app.db import get_db, utcnow
+from app.dongseol import Broker, digest, enabled
 from app.infra import google_oauth
 from app.public_notice import NOTICE_VERSION, render_notice
+from app.repositories import users as users_repo
 from app.schemas.users import DevLoginIn, MeOut
 from app.services import user_service
 
+broker = Broker('class', SESSION_COOKIE)
 router = APIRouter()
 OAUTH_COOKIE = "cb_oauth"
 
@@ -49,7 +53,10 @@ def _start_session(request: Request, db: Session, user, response, *, remember: b
 
 @router.get("/auth/google/login", include_in_schema=False)
 def google_login(request: Request, survey: str = "", remember: bool = False):
+    request.app.state.auth_limiter.hit(address_key(request, "google-login"))
     s = request.app.state.settings
+    if enabled():
+        return broker.start(request)
     if not s.google_client_id:
         raise NotFound("Google 로그인이 설정되지 않았습니다")
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
@@ -86,8 +93,32 @@ def _retry_login(message: str, data: dict | None = None, status: int = 401) -> H
 
 
 @router.get("/auth/google/callback", include_in_schema=False)
-def google_callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
+async def google_callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
+    request.app.state.auth_limiter.hit(address_key(request, "google-callback"))
     s = request.app.state.settings
+    if enabled():
+        info, passive, survey = await broker.finish(request)
+        back = '/?ds=checked' + (f'#/surveys/take/{survey}' if survey else '')
+        if not info or (passive and not users_repo.get_by_sub(db, info['sub'])):
+            return RedirectResponse(back,303)
+        from functools import partial
+
+        from anyio import from_thread
+        from starlette.concurrency import run_in_threadpool
+        def register():
+            ident = VerifiedIdentity(sub=info['sub'], email=info['email'], email_verified=True, name=info['name'])
+            user = user_service.login_or_register(db, s, ident, commit=False)
+            raw, _ = create_session(db,user,info['ttl']/3600)
+            from_thread.run(partial(broker.call,'bind',local=digest(raw),sid=info['sid']))
+            db.commit()
+            return raw
+        raw = await run_in_threadpool(register)
+        target = f'/#/surveys/take/{survey}' if survey else '/'
+        resp = HTMLResponse('<!doctype html><meta charset=utf-8>'
+                            '<meta http-equiv="refresh" content="0;url='+target+'">'
+                            '<a href="'+target+'">ClassBridge로 이동</a>')
+        resp.set_cookie(SESSION_COOKIE,raw,max_age=info['ttl'],secure=True,httponly=True,samesite='lax',path='/')
+        return resp
     try:
         data = _signer(request).loads(request.cookies.get(OAUTH_COOKIE, ""), max_age=600)
     except BadSignature:
@@ -143,7 +174,9 @@ def dev_login(body: DevLoginIn, request: Request, db: Session = Depends(get_db))
 
 
 @router.post("/auth/logout")
-def logout(request: Request, principal: Principal = Depends(require_login), db: Session = Depends(get_db)):
+async def logout(request: Request, principal: Principal = Depends(require_login), db: Session = Depends(get_db)):
+    if enabled():
+        await broker.call('logout', local=digest(request.cookies[SESSION_COOKIE]))
     delete_session(db, request.cookies.get(SESSION_COOKIE))
     db.commit()
     resp = JSONResponse({"ok": True})
@@ -171,6 +204,8 @@ def auth_config(request: Request):
     """로그인 화면용 공개 정보 (비밀 없음)."""
     s = request.app.state.settings
     result = {"google": bool(s.google_client_id), "dev_login": s.dev_login_enabled and not s.is_production}
+    if enabled():
+        result.update(google=True, dongseol=True)
     result["suggestions"] = s.feature_suggestions
     # Some browser engines attach cookies even with credentials="omit".
     # Check delivery before a writer sends any private text or receipt token.

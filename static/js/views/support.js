@@ -1,3 +1,4 @@
+import { guardDraft } from "../components/unsaved.js";
 import { copySiteLink, siteQrButton } from "../components/site-share.js";
 import { api, get, post, put } from "../api.js";
 import { can, feature } from "../state.js";
@@ -62,11 +63,13 @@ export function renderNew(root) {
     h("p", { class: "hint" }, "비밀번호·인증번호·개인 상담 기록은 입력하지 마세요. 내용은 최대 4,000자입니다."),
     h("p", { class: "muted" }, "첨부할 화면: ", h("code", {}, `#${pagePath}`), " (서비스 내부 경로만 첨부)"),
     h("div", { class: "toolbar" }, submit, h("a", { class: "btn", href: "#/help" }, "취소")));
+  const draft = guardDraft(form, () => Boolean(title.value || content.value), "작성 중인 문의를 버리고 이동할까요?");
   form.addEventListener("submit", busy(submit, async (e) => {
     e.preventDefault();
     try {
       const item = await post("/api/support/tickets", { category: category.value, title: title.value,
         content: content.value, page_path: pagePath });
+      draft.release();
       if (!root.isConnected) return;
       listStates.delete("/help/tickets");
       toast("문의가 접수되었습니다. 내 문의에서 답변을 확인하세요.", "success");
@@ -165,6 +168,7 @@ export async function renderDetail(root, { id }, inbox = false) {
   const form = h("form", { class: "panel" }, field(inbox ? "개발자 답변" : "추가 내용", content),
     h("p", { class: "hint" }, "최대 4,000자. 비밀번호·인증번호·개인 상담 기록은 보내지 마세요."),
     reopen, send);
+  const draft = guardDraft(form, () => Boolean(content.value), "작성 중인 답변을 버리고 이동할까요?");
   const current = () => form.isConnected && active();
   let writing = false;
   let mustReload = false;
@@ -249,6 +253,7 @@ export async function renderDetail(root, { id }, inbox = false) {
       if (reply) {
         await post(path + "/messages" + query, { ...checked, content: content.value });
         content.value = "";
+        draft.release();
       } else await put(path + "/status", { ...checked, status: statusSelect.value });
       await reload(reply ? "메시지를 보냈습니다." : "처리 상태를 저장했습니다.", false);
     } catch (err) {
