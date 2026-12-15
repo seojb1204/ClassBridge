@@ -333,6 +333,75 @@ def test_database_rejects_overlapping_open_slots(pg_app):
             """), {"sid": sid})
 
 
+def test_an_unrelated_booking_finishes_while_another_seat_is_locked(pg_app):
+    from sqlalchemy import event
+
+    first, second = make_slots(login(pg_app, "prof@test.ac.kr"))
+    users = _students(pg_app, 2)
+    waiting = threading.Event()
+
+    def observe(_conn, _cursor, statement, *_):
+        if "FROM slots" in statement and "FOR UPDATE" in statement:
+            waiting.set()
+
+    def reserve(index, slot):
+        with pg_app.state.SessionLocal() as db:
+            return booking_service.book(db, db.get(User, users[index]), slot).slot_id
+
+    with pg_app.state.SessionLocal() as owner, ThreadPoolExecutor(max_workers=2) as pool:
+        owner.scalar(select(Slot).where(Slot.id == first).with_for_update())
+        event.listen(pg_app.state.engine, "before_cursor_execute", observe)
+        try:
+            blocked = pool.submit(reserve, 0, first)
+            assert waiting.wait(5)
+            assert pool.submit(reserve, 1, second).result(timeout=5) == second
+            assert not blocked.done()
+        finally:
+            owner.rollback()
+            event.remove(pg_app.state.engine, "before_cursor_execute", observe)
+        assert blocked.result(timeout=5) == first
+
+
+@pytest.mark.parametrize("proxy", [False, True])
+def test_account_disabled_while_waiting_for_calendar_cannot_be_booked(pg_app, proxy):
+    from sqlalchemy import event
+
+    from app.services.lecture_policy import lock_calendar
+
+    admin, prof = login(pg_app, ADMIN), login(pg_app, "prof@test.ac.kr")
+    slot = make_slots(prof)[0]
+    student = _students(pg_app, 1)[0]
+    waiting = threading.Event()
+
+    def observe(_conn, _cursor, statement, *_):
+        if "pg_advisory_xact_lock_shared" in statement:
+            waiting.set()
+
+    def reserve():
+        with pg_app.state.SessionLocal() as db:
+            actor = db.get(User, prof.me["id"] if proxy else student)
+            try:
+                booking_service.book(db, actor, slot, student_id=student if proxy else None)
+                return "accepted"
+            except AppError as error:
+                return error.code
+
+    with pg_app.state.SessionLocal() as owner, ThreadPoolExecutor(max_workers=1) as pool:
+        lock_calendar(owner)
+        event.listen(pg_app.state.engine, "before_cursor_execute", observe)
+        try:
+            blocked = pool.submit(reserve)
+            assert waiting.wait(5)
+            assert admin.put(f"/api/admin/users/{student}/active", json={"is_active": False}).is_success
+        finally:
+            owner.rollback()
+            event.remove(pg_app.state.engine, "before_cursor_execute", observe)
+        assert blocked.result(timeout=5) == ("bad_request" if proxy else "unauthorized")
+    with pg_app.state.SessionLocal() as db:
+        assert db.scalar(select(func.count()).select_from(Booking)) == 0
+        assert db.get(Slot, slot).booked_count == 0
+
+
 def test_concurrent_last_seat_individual(pg_app):
     prof = login(pg_app, "prof@test.ac.kr")
     sid = make_slots(prof, start="10:00", end="10:30")[0]

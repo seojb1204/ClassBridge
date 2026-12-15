@@ -17,7 +17,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.errors import AppError, BadRequest, Conflict, Forbidden, NotFound
+from app.core.errors import AppError, BadRequest, Conflict, Forbidden, NotFound, Unauthorized
 from app.core.permissions import P, has_permission
 from app.db import utcnow
 from app.models import Booking, Slot, User
@@ -45,10 +45,12 @@ def _policy(db: Session) -> Policy:
     return Policy.from_settings(get_settings(db))
 
 
-def _atomic(db: Session, fn: Callable[[], T]) -> T:
+def _atomic(db: Session, actor: User, fn: Callable[[], T], *, shared: bool = False) -> T:
     """fn 실행 후 커밋. 어떤 실패든 전체 롤백 → 기존 예약이 사라지는 부분 실패가 없다."""
     try:
-        lock_calendar(db)
+        lock_calendar(db, shared=shared)
+        if not users_repo.active_role_matches(db, actor.id, actor.role):
+            raise Unauthorized("계정 상태가 변경되었습니다. 다시 로그인하세요.")
         result = fn()
         db.commit()
         return result
@@ -268,7 +270,7 @@ def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,
         return {"created": len(created), "replaced": len(rows),
                 "slot_ids": [s.id for s in created], "skipped_blackout_days": []}
 
-    return _atomic(db, work)
+    return _atomic(db, actor, work)
 
 
 def create_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None = None) -> dict:
@@ -296,7 +298,7 @@ def create_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None 
         return {"created": len(created), "skipped_blackout_days": [],
                 "slot_ids": [s.id for s in created]}
 
-    return _atomic(db, work)
+    return _atomic(db, actor, work)
 
 
 def update_slot(db: Session, actor: User, slot_id: int, *, capacity: int | None = None,
@@ -352,7 +354,7 @@ def update_slot(db: Session, actor: User, slot_id: int, *, capacity: int | None 
                        {"capacity": s.capacity, "kind": s.kind})
         return s
 
-    return _atomic(db, work)
+    return _atomic(db, actor, work)
 
 
 def cancel_slot(db: Session, actor: User, slot_id: int, force: bool, reason: str, *,
@@ -387,7 +389,7 @@ def cancel_slot(db: Session, actor: User, slot_id: int, force: bool, reason: str
                        {"cancelled_bookings": len(active), "reason": reason[:200]})
         return {"cancelled_bookings": len(active)}
 
-    return _atomic(db, work)
+    return _atomic(db, actor, work)
 
 
 # ───────────── 예약 ─────────────
@@ -399,8 +401,8 @@ def _resolve_student(db: Session, actor: User, student_id: int | None) -> User:
         return actor
     if not _is_staff(actor):
         raise Forbidden("다른 학생의 예약을 만들 수 없습니다")
-    target = users_repo.get(db, student_id)
-    if target is None or target.role != "student" or not target.is_active:
+    target = users_repo.active_student(db, student_id)
+    if target is None:
         raise BadRequest("활성 학생 계정이 아닙니다")
     return target
 
@@ -485,7 +487,7 @@ def book(db: Session, actor: User, slot_id: int | None, student_id: int | None =
                            {"student_id": student.id if student else None, "slot_id": slot.id})
         return b
 
-    b = _atomic(db, work)
+    b = _atomic(db, actor, work, shared=slot_id is not None)
     db.refresh(b)
     return b
 
@@ -515,7 +517,7 @@ def cancel(db: Session, actor: User, booking_id: int, reason: str = "",
                            {"student_id": b.student_id, "reason": reason[:200]})
         return b
 
-    b = _atomic(db, work)
+    b = _atomic(db, actor, work, shared=True)
     db.refresh(b)
     return b
 
@@ -576,7 +578,7 @@ def reschedule(db: Session, actor: User, booking_id: int, new_slot_id: int, reas
                             "student_id": booking.student_id, "reason": reason[:200]})
         return booking
 
-    booking = _atomic(db, work)
+    booking = _atomic(db, actor, work, shared=True)
     db.refresh(booking)
     return booking
 
@@ -602,7 +604,7 @@ def set_outcome(db: Session, actor: User, booking_id: int, outcome: str,
         repo.add_event(db, b.id, actor.id, outcome)
         return b
 
-    b = _atomic(db, work)
+    b = _atomic(db, actor, work, shared=True)
     db.refresh(b)
     return b
 
@@ -630,7 +632,7 @@ def set_note(db: Session, actor: User, booking_id: int, note: str, *,
         repo.add_event(db, b.id, actor.id, "note_update")
         return b
 
-    b = _atomic(db, work)
+    b = _atomic(db, actor, work, shared=True)
     db.refresh(b)
     return b
 
@@ -658,7 +660,7 @@ def delete_empty_cancelled_slot(db: Session, actor: User, slot_id: int) -> None:
                        {"start_at": slot.start_at.isoformat(), "end_at": slot.end_at.isoformat()})
         db.delete(slot)
 
-    _atomic(db, work)
+    _atomic(db, actor, work)
 
 
 def available_days(db: Session, viewer: User, now: datetime | None = None) -> list[dict]:

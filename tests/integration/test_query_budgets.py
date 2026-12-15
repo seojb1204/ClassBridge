@@ -39,6 +39,31 @@ def test_mine_loads_only_visible_update_ids_in_constant_queries(app, clients):
     assert not rows[0]["unread_update"] and all(row["unread_update"] for row in rows[1:])
 
 
+def test_inbox_recipients_are_inserted_together(app, clients):
+    from app.models import User
+    from app.models.inbox import InboxNotification
+
+    with app.state.SessionLocal.begin() as db:
+        for i in range(20):
+            db.add(User(google_sub=f"staff{i}", email=f"staff{i}@example.test", role="professor"))
+    slot = make_slots(clients["prof"])[0]
+    writes = []
+
+    def collect(conn, cursor, statement, *_):
+        if "INSERT INTO inbox_notifications" in statement:
+            writes.append(statement)
+
+    event.listen(app.state.engine, "before_cursor_execute", collect)
+    try:
+        response = clients["s1"].post("/api/bookings", json={"slot_id": slot})
+        assert response.status_code == 201, response.text
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", collect)
+    assert len(writes) == 1
+    with app.state.SessionLocal() as db:
+        assert db.query(InboxNotification).filter_by(kind="created").count() == 22
+
+
 def test_weekly_plan_preview_create_replace_query_budgets(app, clients):
     staff = clients["prof"]
     spec = {"start_date": future_day().isoformat(), "start_time": "09:00", "end_time": "15:00",

@@ -7,10 +7,13 @@ from app.models import Booking, Lecture, Slot
 from app.services.calendar_policy import ensure_weekday
 
 
-def lock_calendar(db):
+def lock_calendar(db, *, shared=False):
     # Acquire before booking/slot row locks in every writer to avoid lock inversion.
-    if db.bind.dialect.name == "postgresql":
-        db.execute(text("SELECT pg_advisory_xact_lock(168482, 1)"))
+    # Existing-slot reservations use row locks for their own booking and seats.
+    # They can run together, but never alongside a lecture or calendar edit.
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock_shared(168482, 1)" if shared
+                        else "SELECT pg_advisory_xact_lock(168482, 1)"))
 
 
 def lecture_overlap(db, start, end, exclude_id=None):

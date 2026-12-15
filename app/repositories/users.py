@@ -15,6 +15,17 @@ def get_for_update(db: Session, user_id: int) -> User | None:
                      .execution_options(populate_existing=True))
 
 
+def active_role_matches(db: Session, user_id: int, role: str) -> bool:
+    stmt = (select(User.id).where(User.id == user_id, User.role == role, User.is_active.is_(True))
+            .with_for_update(read=True))
+    return db.scalar(stmt) is not None
+
+
+def active_student(db: Session, user_id: int) -> User | None:
+    return db.scalar(select(User).where(User.id == user_id, User.role == "student", User.is_active.is_(True))
+                     .with_for_update(read=True).execution_options(populate_existing=True))
+
+
 def get_by_sub(db: Session, sub: str) -> User | None:
     return db.execute(select(User).where(User.google_sub == sub)).scalar_one_or_none()
 
@@ -52,7 +63,9 @@ def lock_active_admins(db: Session) -> list[User]:
         select(User)
         .where(User.role == "admin", User.is_active.is_(True))
         .order_by(User.id)
-        .with_for_update()
+        # FOR NO KEY UPDATE serializes admin decisions while allowing FK
+        # references (including inbox rows for admins) from concurrent writes.
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     )
     return list(db.execute(stmt).scalars())

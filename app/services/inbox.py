@@ -1,7 +1,7 @@
 """Enqueue in the caller's transaction; never wake or poll the DB independently."""
 import re
 
-from sqlalchemy import select
+from sqlalchemy import literal, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -19,10 +19,13 @@ def enqueue(db, event_key: str, kind: str, *, available_at=None):
     if kind not in LABELS or kind == "custom_reminder":
         raise ValueError("Unsupported inbox notification kind")
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-    for recipient in db.scalars(select(User.id).where(User.role.in_(("professor", "admin")), User.is_active.is_(True))):
-        db.execute(insert(InboxNotification).values(recipient_id=recipient, event_key=event_key,
-            kind=kind, created_on=kst_date(utcnow()), available_at=available_at or utcnow()).on_conflict_do_nothing(
-                index_elements=[InboxNotification.recipient_id, InboxNotification.event_key]))
+    now = utcnow()
+    recipients = select(User.id, literal(event_key), literal(kind), literal(kst_date(now)),
+                        literal(available_at or now, type_=InboxNotification.available_at.type)).where(
+        User.role.in_(("professor", "admin")), User.is_active.is_(True))
+    db.execute(insert(InboxNotification).from_select(
+        ["recipient_id", "event_key", "kind", "created_on", "available_at"], recipients,
+    ).on_conflict_do_nothing(index_elements=[InboxNotification.recipient_id, InboxNotification.event_key]))
 
 
 BOOKING_ACTIONS = {

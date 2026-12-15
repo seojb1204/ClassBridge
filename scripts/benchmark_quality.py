@@ -106,6 +106,19 @@ def run(samples):
         measure("mine_100", lambda: student.get("/api/bookings/mine"), len, 100)
         measure("preview_300", lambda: staff.post("/api/slots/preview", json=spec), lambda r: r["created"], 300)
         measure("staff_100", lambda: staff.get("/api/bookings"), len, 100)
+        measure("staff_page_50", lambda: staff.get("/api/bookings?limit=50"), len, 50)
+
+        def lectures():
+            savepoint = conn.begin_nested()
+            try:
+                return staff.post("/api/lectures", json={
+                    "title": "강의 반복 성능 확인", "date": str(monday),
+                    "start_time": "15:00", "end_time": "16:00", "weeks": 26})
+            finally:
+                # Every sample measures the same 26 conflict-free weeks.
+                savepoint.rollback()
+
+        measure("lectures_26", lectures, len, 26)
         student.close()
         staff.close()
     engine.dispose()
