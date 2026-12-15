@@ -92,6 +92,12 @@ async function openSlot(root, s, active, policy) {
     return;
   }
   if (s.mine) {
+    if (active?.slot.id !== s.id) {
+      toast("예약 정보가 바뀌었습니다. 최신 예약을 확인하세요.", "error");
+      clearCalendarCache();
+      await draw(root);
+      return;
+    }
     const result = await modal("내 상담 예약", h("div", { class: "booking-detail" },
       h("p", {}, h("strong", {}, fmtDateTimeRange(s.start_at, s.end_at))),
       h("p", { class: "muted" }, "예약 확정 · " + (s.kind === "group" ? "단체 상담" : "개인 상담")),
@@ -99,7 +105,7 @@ async function openSlot(root, s, active, policy) {
       { label: "돌아가기", value: null },
       { label: "예약 취소", danger: true, handler: async () => {
         try {
-          await post(`/api/bookings/${active.id}/cancel`, {});
+          await post(`/api/bookings/${active.id}/cancel`, { expected_slot_id: s.id });
           return true;
         } catch (e) { errorToast(e); return false; }
       } },
@@ -136,9 +142,11 @@ async function openSlot(root, s, active, policy) {
     { label: "닫기", value: null },
     { label: active ? "이 시간으로 변경" : "예약하기", primary: true, handler: async () => {
       try {
-        if (active) await post(`/api/bookings/${active.id}/reschedule`, { new_slot_id: s.id, expected_slot_id: active.slot.id });
+        if (active) await post(`/api/bookings/${active.id}/reschedule`, {
+          new_slot_id: s.id, expected_slot_id: active.slot.id, expected_new_slot_revision: s.revision,
+        });
         else await post("/api/bookings", {
-          slot_id: s.id, topic: topic.value, applicant_name: applicantName.value,
+          slot_id: s.id, expected_slot_revision: s.revision, topic: topic.value, applicant_name: applicantName.value,
           student_number: studentNumber.value, grade: grade.value ? +grade.value : null,
           consultation_type: consultationType.value, consultation_mode: consultationMode.value,
         });
@@ -146,7 +154,10 @@ async function openSlot(root, s, active, policy) {
       } catch (e) {
         if (e.code === "slot_full") toast("다른 학생이 먼저 예약했습니다. 가능한 시간을 다시 선택해 주세요.", "error");
         else errorToast(e);
-        if (e.code === "slot_full" || e.code === "booking_changed" || e.status === 0) { await draw(root); return null; }
+        if (["slot_full", "slot_changed", "booking_changed", "cancel_deadline", "booking_deadline",
+          "active_booking_exists", "slot_past", "not_found"].includes(e.code) || e.status === 0) {
+          await draw(root); return null;
+        }
         return false;
       }
     } },

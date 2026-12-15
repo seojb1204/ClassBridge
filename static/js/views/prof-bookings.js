@@ -5,8 +5,9 @@ import { startRegistrationAt } from "./prof-slots.js";
 import { loadLectures, lectureEditor } from "../components/lecture-editor.js";
 import { staffToday } from "../components/staff-today.js";
 import { bookingActivity, eventLabels } from "../components/booking-activity.js";
+import { noteEditor } from "../components/note-editor.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
-import { calendarGet, clearCalendarCache, get, post, put } from "../api.js";
+import { calendarGet, clearCalendarCache, get, post } from "../api.js";
 import { addDays, fmtDateTime, fmtDateTimeRange, fmtTime, kstParts, mondayOf, todayKst } from "../time.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, weekNav } from "../components/week-calendar.js";
 import {
@@ -31,7 +32,8 @@ function viewSwitcher(root) {
 }
 
 export async function showStaffSlot(root, slot, bookings, highlight = false, refresh = () => render(root)) {
-  const related = bookings.filter((b) => b.slot.id === slot.id);
+  const related = bookings.filter((b) => b.slot.id === slot.id)
+    .sort((a, b) => Number(b.status === "booked") - Number(a.status === "booked"));
   if (!related.length) {
     const r = await modal("빈 상담 시간", h("div", { class: "booking-detail" },
       h("p", {}, fmtDateTime(slot.start_at)),
@@ -48,21 +50,16 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
   while (true) {
     const picker = related.length > 1 ? select(related.map(x => [x.id,
       `${x.applicant_name || x.student_name} · ${STATUS_LABEL[x.status]}`]), String(b.id)) : null;
-    const note = h("textarea", { rows: 5, maxlength: 10000 });
-    note.value = b.professor_note || "";
-    const dirty = () => note.value !== (b.professor_note || "");
-    const discard = () => !dirty() || window.confirm("저장하지 않은 상담 기록을 버릴까요? 취소하면 계속 작성할 수 있습니다.");
+    const { note, comparison, discard, save } = noteEditor(b.id, b.professor_note, b.note_revision);
     const actions = [{ label: "닫기", value: null },
       { label: "기록 저장", primary: true, handler: async () => {
-        const savedNote = note.value;
-        note.disabled = true;
         if (picker) picker.disabled = true;
         try {
-          await put(`/api/bookings/${b.id}/note`, { note: savedNote });
-          b.professor_note = savedNote; changed = true;
+          const saved = await save();
+          if (!saved) return false;
+          b.professor_note = saved.text; b.note_revision = saved.revision; changed = true;
           toast("상담 기록을 저장했습니다.", "success"); return "saved";
         } finally {
-          note.disabled = false;
           if (picker) picker.disabled = false;
         }
       } }];
@@ -81,7 +78,6 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
     picker?.addEventListener("change", () => {
       if (!discard()) { picker.value = String(b.id); return; }
       nextId = picker.value;
-      note.value = b.professor_note || "";
       document.querySelector("#modal-root .modal-actions button")?.click();
     });
     const result = await modal("예약·상담 상세", h("div", { class: "booking-detail" },
@@ -93,29 +89,37 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
       b.slot.location ? h("p", {}, `장소: ${b.slot.location}`) : null,
       b.slot.note ? h("p", {}, `상담 안내: ${b.slot.note}`) : null,
       h("p", {}, b.topic || "상담 내용 미입력"),
-      field("교수자 상담 기록", note),
+      field("교수자 상담 기록", note), comparison,
       h("p", { class: "muted" }, "교수자·관리자만 볼 수 있습니다. 학업·진로·취업 진행사항만 기록하고 건강·심리 상태 등 민감한 개인정보는 입력하지 마세요.")),
-      actions, { beforeClose: value => value !== null || discard() });
+      actions, { beforeClose: value => nextId !== null || value !== null || discard() });
     if (nextId) { b = related.find(x => String(x.id) === nextId); continue; }
     if (result === null) break;
     try {
       if (result === "completed" || result === "no_show") {
-        await post(`/api/bookings/${b.id}/outcome`, { outcome: result });
+        await post(`/api/bookings/${b.id}/outcome`, {
+          outcome: result, expected_status: b.status, expected_slot_id: b.slot.id,
+        });
         b.status = result; changed = true; toast("상담 결과를 저장했습니다.", "success");
       } else if (result === "reschedule") {
         await reschedule(b); changed = true; break;
       } else if (result === "cancel") {
         const reason = await promptText("예약 취소", "취소 사유 (학생에게 표시됨)", { required: true });
         if (reason !== null) {
-          await post(`/api/bookings/${b.id}/cancel`, { reason });
+          await post(`/api/bookings/${b.id}/cancel`, { reason, expected_slot_id: b.slot.id });
           b.status = "cancelled"; changed = true;
+          toast("예약을 취소했습니다.", "success");
         }
       } else if (result === "history") {
         const events = await get(`/api/bookings/${b.id}/history`);
         await modal("변경 이력", h("ul", {}, events.map(e => h("li", {},
           `${fmtDateTime(e.at)} · ${eventLabels[e.action] || e.action} ${e.detail}`))), [{ label: "닫기", value: null }]);
       }
-    } catch (e) { errorToast(e); }
+    } catch (e) {
+      errorToast(e);
+      if (["booking_changed", "bad_transition", "slot_changed", "slot_full"].includes(e.code)) {
+        changed = true; break;
+      }
+    }
   }
   if (changed && root.isConnected && location.hash === openedPath) await refresh();
 }
@@ -280,33 +284,42 @@ async function reschedule(b) {
   const day = h("input", { type: "date", value: kstParts(b.slot.start_at).date, min: todayKst() });
   const slotSelect = select([]);
   const reason = h("input", { type: "text", maxlength: 500 });
+  const status = h("p", { class: "hint", role: "status" });
   let version = 0;
   const load = async () => {
     const current = ++version;
     slotSelect.replaceChildren();
     slotSelect.disabled = true;
-    const slots = await get(`/api/slots?start=${day.value}&days=1`);
+    if (!day.value) { status.textContent = "변경할 날짜를 선택하세요."; return; }
+    status.textContent = "변경할 수 있는 시간을 확인하고 있습니다.";
+    let slots;
+    try { slots = await get(`/api/slots?start=${day.value}&days=1`); }
+    catch (error) { if (version === current) status.textContent = error.message; return; }
     if (version !== current) return;
     for (const s of slots.filter((s) => s.id !== b.slot.id && s.status === "open" && s.remaining > 0
-      && new Date(s.start_at) > new Date()))
-      slotSelect.append(h("option", { value: s.id }, fmtDateTime(s.start_at)));
+      && s.reason !== "주말 예약 불가" && new Date(s.start_at) > new Date())) {
+      const option = h("option", { value: s.id }, fmtDateTime(s.start_at), s.location ? " · " + s.location : "");
+      if (s.revision) option.dataset.revision = s.revision;
+      slotSelect.append(option);
+    }
     slotSelect.disabled = !slotSelect.options.length;
+    status.textContent = slotSelect.disabled ? "이 날짜에는 이동할 빈 시간이 없습니다. 다른 날짜를 선택하세요." : "";
   };
-  day.addEventListener("change", () => { if (day.value) load().catch(errorToast); });
+  day.addEventListener("input", load);
   await load();
   const r = await modal("기존 예약 시간 변경", h("div", {},
     h("p", {}, `변경 전: ${fmtDateTime(b.slot.start_at)}`),
     h("p", {}, "예약과 상담 내용은 유지하고 시간만 변경합니다. 원하는 날짜를 선택하세요."),
-    field("변경 후 날짜", day), field("변경 후 시간", slotSelect), field("사유 (선택)", reason)), [
+    field("변경 후 날짜", day), field("변경 후 시간", slotSelect), status, field("사유 (선택)", reason)), [
     { label: "닫기", value: null },
     { label: "시간 변경", primary: true, handler: () => {
       if (slotSelect.disabled || !slotSelect.value) { toast("변경할 시간을 선택하세요", "error"); return false; }
-      return { slot: +slotSelect.value, reason: reason.value };
+      return { slot: +slotSelect.value, revision: slotSelect.selectedOptions[0].dataset.revision, reason: reason.value };
     } },
   ]);
   if (!r) return;
   await post(`/api/bookings/${b.id}/reschedule`, {
-    new_slot_id: r.slot, expected_slot_id: b.slot.id, reason: r.reason,
+    new_slot_id: r.slot, expected_slot_id: b.slot.id, expected_new_slot_revision: r.revision, reason: r.reason,
   });
   toast("기존 예약의 시간을 변경했습니다", "success");
 }

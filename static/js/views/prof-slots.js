@@ -231,6 +231,7 @@ function createForm(root, seed = null) {
           primary: true, value: true }]),
       ]);
       if (!confirmed) return;
+      spec.expected_plan_revision = preview.plan_revision;
       const r = preview.replaced
         ? await post("/api/slots/replace", { ...spec, expected_overlap_ids: preview.overlap_ids })
         : await post("/api/slots", spec);
@@ -257,7 +258,7 @@ function createForm(root, seed = null) {
   return form;
 }
 
-async function editSlot(root, s) {
+async function editSlot(root, s, bookings) {
   if (s.status === "cancelled") {
     if (!s.can_delete) { toast("예약 이력이 있거나 다른 교수자가 등록한 시간입니다. 삭제하지 않고 보관합니다."); return; }
     if (!(await confirmAction("빈 상담 시간 삭제", `${fmtDateTime(s.start_at)}의 취소된 빈 시간을 영구 삭제할까요? 예약 이력은 없으며 삭제 후 복원할 수 없습니다.`, "삭제", true))) return;
@@ -286,7 +287,7 @@ async function editSlot(root, s) {
     { label: "저장", primary: true, handler: async () => {
       try {
         await patch(`/api/slots/${s.id}`, { kind: kind.value, capacity: +cap.value,
-          location: loc.value, note: note.value,
+          location: loc.value, note: note.value, expected_revision: s.revision,
           ...(booked ? {} : { start_at: kstInputToIso(startAt.value), end_at: kstInputToIso(endAt.value) }) });
         toast("저장했습니다", "success");
         return true;
@@ -300,7 +301,15 @@ async function editSlot(root, s) {
       if (reason === null) return;
     } else if (!(await confirmAction("상담 시간 취소", "이 상담 시간을 취소할까요?", "취소하기", true))) return;
     try {
-      const res = await post(`/api/slots/${s.id}/cancel`, { force: booked > 0, reason });
+      const ids = bookings.filter(b => b.slot.id === s.id && b.status === "booked").map(b => b.id);
+      if (ids.length !== booked) {
+        toast("예약 인원이 변경되어 취소하지 않았습니다. 최신 명단을 확인하세요.", "error");
+        await draw(root);
+        return;
+      }
+      const res = await post(`/api/slots/${s.id}/cancel`, {
+        force: booked > 0, reason, expected_revision: s.revision, expected_booking_ids: ids,
+      });
       toast(`취소했습니다${res.cancelled_bookings ? ` (예약 ${res.cancelled_bookings}건 취소)` : ""}`, "success");
     } catch (e) { errorToast(e); }
   }
@@ -311,11 +320,11 @@ async function editSlot(root, s) {
 
 
 async function openSlot(root, slot, bookings) {
-  if (!bookings.some(b => b.slot.id === slot.id)) return editSlot(root, slot);
+  if (!bookings.some(b => b.slot.id === slot.id)) return editSlot(root, slot, bookings);
   const choice = await modal("상담 일정", h("p", {}, `${fmtDateTime(slot.start_at)} · 예약 ${slot.capacity - slot.remaining}명`), [
     { label: "닫기", value: null }, { label: "시간·장소 설정", value: "slot" },
     { label: "예약 상세", primary: true, value: "booking" },
   ]);
-  if (choice === "slot") await editSlot(root, slot);
+  if (choice === "slot") await editSlot(root, slot, bookings);
   if (choice === "booking") await showStaffSlot(root, slot, bookings, false, () => { clearCalendarCache(); return draw(root); });
 }

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, model_validator
+
+Revision = Annotated[str, Field(pattern="^[0-9a-f]{64}$")]
 
 
 class SlotOut(BaseModel):
     id: int
+    revision: Revision
     start_at: datetime
     end_at: datetime
     kind: str
@@ -23,6 +26,7 @@ class SlotOut(BaseModel):
 
 
 class SlotCreateIn(BaseModel):
+    expected_plan_revision: Revision | None = None
     start_date: date
     start_time: time
     end_time: time
@@ -41,6 +45,7 @@ class SlotReplaceIn(SlotCreateIn):
 
 
 class SlotUpdateIn(BaseModel):
+    expected_revision: Revision | None = None
     capacity: int | None = Field(default=None, ge=1, le=100)
     kind: Literal["individual", "group"] | None = None
     location: str | None = Field(default=None, max_length=200)
@@ -50,12 +55,15 @@ class SlotUpdateIn(BaseModel):
 
 
 class SlotCancelIn(BaseModel):
+    expected_revision: Revision | None = None
+    expected_booking_ids: list[int] | None = Field(default=None, max_length=100)
     force: bool = False
     reason: str = Field(default="", max_length=500)
 
 
 class BookingCreateIn(BaseModel):
     slot_id: int | None = None
+    expected_slot_revision: Revision | None = None
     start_at: datetime | None = None
     end_at: datetime | None = None
     location: str = Field(default="", max_length=200)
@@ -80,21 +88,26 @@ class BookingCreateIn(BaseModel):
 
 
 class BookingCancelIn(BaseModel):
+    expected_slot_id: int | None = None
     reason: str = Field(default="", max_length=500)
 
 
 class BookingRescheduleIn(BaseModel):
     new_slot_id: int
+    expected_new_slot_revision: Revision | None = None
     expected_slot_id: int | None = None
     reason: str = Field(default="", max_length=500)
 
 
 class OutcomeIn(BaseModel):
     outcome: Literal["completed", "no_show"]
+    expected_slot_id: int | None = None
+    expected_status: str | None = Field(default=None, max_length=20)
 
 
 class NoteIn(BaseModel):
     note: str = Field(max_length=10000)
+    expected_note_revision: Revision | None = None
 
 
 class SlotBrief(BaseModel):
@@ -127,11 +140,17 @@ class MyBookingOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class StudentBookingOut(MyBookingOut):
+    change_deadline: datetime | None = None
+    can_change: bool = False
+
+
 class StaffBookingOut(MyBookingOut):
     student_id: int | None
     student_name: str
     student_email: str
     professor_note: str
+    note_revision: Revision
 
 
 class StaffOverviewOut(BaseModel):
@@ -151,6 +170,7 @@ class StaffOverviewOut(BaseModel):
 
 class ConsultationNoteOut(BaseModel):
     booking_id: int
+    note_revision: Revision
     start_at: datetime
     student_name: str
     student_number: str

@@ -1,8 +1,9 @@
 import { exportPanel } from "../components/export-panel.js";
 // 교수자·관리자 전용: 상담 현황 통계와 기존 상담 기록을 한곳에서 열람·수정.
-import { get, put } from "../api.js";
+import { get } from "../api.js";
+import { noteEditor } from "../components/note-editor.js";
 import { fmtDateTime } from "../time.js";
-import { errorToast, h, mount, promptText, select, toast } from "../ui.js";
+import { field, h, modal, mount, select, toast } from "../ui.js";
 
 const LABELS = {
   expired: "기간 종료·결과 미확인", booked: "예약 중", completed: "상담 완료", no_show: "미참석", cancelled: "취소",
@@ -55,14 +56,15 @@ function overviewView(data) {
 }
 
 async function editNote(item, refresh) {
-  const next = await promptText("상담 기록 수정", "학업·진로·취업 진행사항만 기록해 주세요. 건강·심리 상태 등 민감한 개인정보는 입력하지 마세요. 교수자·관리자만 볼 수 있습니다.",
-    { multiline: true, value: item.note });
-  if (next === null || next === item.note) return;
-  try {
-    await put(`/api/bookings/${item.booking_id}/note`, { note: next });
-    toast("상담 기록을 저장했습니다.", "success");
-    await refresh();
-  } catch (error) { errorToast(error); }
+  const { note, comparison, dirty, discard, save } = noteEditor(item.booking_id, item.note, item.note_revision);
+  const result = await modal("상담 기록 수정", h("div", {},
+    field("교수자 상담 기록", note), comparison,
+    h("p", { class: "muted" }, "학업·진로·취업 진행사항만 기록해 주세요. 건강·심리 상태 등 민감한 개인정보는 입력하지 마세요. 교수자·관리자만 볼 수 있습니다.")), [
+    { label: "취소", value: null },
+    { label: "확인", primary: true, handler: async () => !dirty() ? "same" : (await save()) ? "saved" : false },
+  ], { beforeClose: value => value !== null || discard() });
+  if (result === "saved") toast("상담 기록을 저장했습니다.", "success");
+  if (result) await refresh();
 }
 
 function notesView(data, refresh, goToOffset) {

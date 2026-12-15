@@ -50,7 +50,7 @@ def test_shared_editor_preserves_notes_and_allows_outcome_correction(server, bro
     assert dialog.get_by_role("button", name="미참석", exact=True).count() == 0
     dialog.get_by_role("button", name="상담 완료", exact=True).click()
     page.get_by_text("상담 결과를 저장했습니다.", exact=True).wait_for()
-    assert writes[-1][1] == {"outcome": "completed"}
+    assert writes[-1][1] == {"outcome": "completed", "expected_slot_id": 99, "expected_status": "no_show"}
     assert dialog.get_by_role("button", name="미참석", exact=True).is_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert dialog.locator(".modal-actions").evaluate("""e => {

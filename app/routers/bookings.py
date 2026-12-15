@@ -27,9 +27,11 @@ from app.schemas.bookings import (
     SlotUpdateIn,
     StaffBookingOut,
     StaffOverviewOut,
+    StudentBookingOut,
 )
 from app.services import booking_service as svc
 from app.services import staff_insights as insights_svc
+from app.services.booking_revisions import note_revision, slot_revision
 from app.services.settings_service import get_settings
 
 router = APIRouter(prefix="/api", tags=["bookings"])
@@ -47,7 +49,7 @@ def _staff_out(b, u) -> StaffBookingOut:
     base = MyBookingOut.model_validate(b).model_dump()
     return StaffBookingOut(**base, student_id=u.id if u else None,
                            student_name=u.name if u else b.applicant_name, student_email=u.email if u else "",
-                           professor_note=b.professor_note)
+                           professor_note=b.professor_note, note_revision=note_revision(b.professor_note))
 
 
 def _student(db: Session, b):
@@ -84,7 +86,7 @@ def list_slots(start: date = Query(...), days: int = Query(7, ge=1, le=62),
     return [SlotOut(id=v.slot.id, start_at=v.slot.start_at, end_at=v.slot.end_at, kind=v.slot.kind,
                     capacity=v.slot.capacity, remaining=v.remaining, status=v.slot.status,
                     location=v.slot.location, note=v.slot.note, mine=v.mine, bookable=v.bookable,
-                    reason=v.reason, can_delete=v.can_delete)
+                    reason=v.reason, can_delete=v.can_delete, revision=slot_revision(v.slot))
             for v in svc.list_slots_for(db, p.user, s, e)]
 
 
@@ -118,15 +120,14 @@ def update_slot(slot_id: int, body: SlotUpdateIn, p: Principal = Depends(require
 @router.post("/slots/{slot_id}/cancel")
 def cancel_slot(slot_id: int, body: SlotCancelIn, p: Principal = Depends(require(P.SLOT_MANAGE)),
                 db: Session = Depends(get_db)):
-    return svc.cancel_slot(db, p.user, slot_id, body.force, body.reason)
+    return svc.cancel_slot(db, p.user, slot_id, body.force, body.reason,
+                           expected_revision=body.expected_revision, expected_booking_ids=body.expected_booking_ids)
 
 
 # ── 예약 (학생 본인) ──
-@router.get("/bookings/mine", response_model=list[MyBookingOut])
+@router.get("/bookings/mine", response_model=list[StudentBookingOut])
 def my_bookings(p: Principal = Depends(require(P.BOOKING_SELF)), db: Session = Depends(get_db)):
-    return [MyBookingOut.model_validate(b).model_copy(update={
-        "latest_update_id": latest, "unread_update": latest > b.student_seen_event_id,
-    }) for b, latest in svc.my_bookings(db, p.user)]
+    return [StudentBookingOut.model_validate(b).model_copy(update=summary) for b, summary in svc.my_bookings(db, p.user)]
 
 
 @router.post("/bookings", status_code=201)
@@ -134,6 +135,7 @@ def create_booking(body: BookingCreateIn, p: Principal = Depends(require(P.SLOT_
                    db: Session = Depends(get_db)):
     # 본인/대리 예약 권한은 서비스에서 판정 (student_id 지정은 교수자·관리자만)
     return _out(p, db, svc.book(db, p.user, body.slot_id, body.student_id, body.topic,
+                                expected_slot_revision=body.expected_slot_revision,
                                 applicant_name=body.applicant_name, student_number=body.student_number,
                                 grade=body.grade, consultation_type=body.consultation_type,
                                 consultation_mode=body.consultation_mode,
@@ -143,13 +145,14 @@ def create_booking(body: BookingCreateIn, p: Principal = Depends(require(P.SLOT_
 @router.post("/bookings/{booking_id}/cancel")
 def cancel_booking(booking_id: int, body: BookingCancelIn, p: Principal = Depends(require(P.SLOT_VIEW)),
                    db: Session = Depends(get_db)):
-    return _out(p, db, svc.cancel(db, p.user, booking_id, body.reason))
+    return _out(p, db, svc.cancel(db, p.user, booking_id, body.reason, expected_slot_id=body.expected_slot_id))
 
 
 @router.post("/bookings/{booking_id}/reschedule")
 def reschedule_booking(booking_id: int, body: BookingRescheduleIn,
                        p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     return _out(p, db, svc.reschedule(db, p.user, booking_id, body.new_slot_id, body.reason,
+                                      expected_new_slot_revision=body.expected_new_slot_revision,
                                       expected_slot_id=body.expected_slot_id))
 
 
@@ -185,14 +188,22 @@ def search_bookings(start: date | None = None, days: int = Query(31, ge=1, le=37
 @router.post("/bookings/{booking_id}/outcome", response_model=StaffBookingOut)
 def set_outcome(booking_id: int, body: OutcomeIn, p: Principal = Depends(require(P.BOOKING_MANAGE)),
                 db: Session = Depends(get_db)):
-    b = svc.set_outcome(db, p.user, booking_id, body.outcome)
+    b = svc.set_outcome(db, p.user, booking_id, body.outcome, expected_status=body.expected_status,
+                        expected_slot_id=body.expected_slot_id)
     return _staff_out(b, _student(db, b))
+
+
+@router.get("/bookings/{booking_id}/note")
+def get_note(booking_id: int, p: Principal = Depends(require(P.CONSULT_NOTE)),
+             db: Session = Depends(get_db)):
+    note = svc.get_note(db, p.user, booking_id)
+    return {"note": note, "note_revision": note_revision(note)}
 
 
 @router.put("/bookings/{booking_id}/note", response_model=StaffBookingOut)
 def set_note(booking_id: int, body: NoteIn, p: Principal = Depends(require(P.CONSULT_NOTE)),
              db: Session = Depends(get_db)):
-    b = svc.set_note(db, p.user, booking_id, body.note)
+    b = svc.set_note(db, p.user, booking_id, body.note, expected_note_revision=body.expected_note_revision)
     return _staff_out(b, _student(db, b))
 
 

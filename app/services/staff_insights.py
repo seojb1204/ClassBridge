@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.models import Booking, Slot, User
+from app.services.booking_revisions import note_revision
 from app.services.booking_service import kst_range
 from app.timeutil import today_kst
 
@@ -123,6 +124,7 @@ def notes(db: Session, query: str, limit: int, offset: int) -> dict:
                 "consultation_mode": b.consultation_mode,
                 "status": b.status,
                 "note": b.professor_note,
+                "note_revision": note_revision(b.professor_note),
             }
             for b, user, slot in rows
         ],

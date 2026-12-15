@@ -25,6 +25,7 @@ from app.repositories import audit as audit_repo
 from app.repositories import bookings as repo
 from app.repositories import users as users_repo
 from app.services import booking_policy as policy_mod
+from app.services import booking_revisions as revisions
 from app.services import student_updates
 from app.services.booking_policy import Policy
 from app.services.calendar_policy import ensure_weekday, touches_weekend
@@ -99,6 +100,7 @@ def list_slots_for(db: Session, viewer: User, start: datetime, end: datetime,
     history = repo.booked_slot_ids(db, [s.id for s in slots]) if staff else set()
     pol = _policy(db)
     mine_active = None if staff else repo.active_booking_of(db, viewer.id)
+    changes_closed = mine_active and now > policy_mod.change_deadline(mine_active.slot.start_at, pol)
     views = []
     for s in slots:
         remaining = max(s.capacity - s.booked_count, 0)
@@ -110,6 +112,8 @@ def list_slots_for(db: Session, viewer: User, start: datetime, end: datetime,
             reason = "주말 예약 불가"
         elif remaining == 0:
             reason = "마감"
+        elif changes_closed and not mine:
+            reason = "기존 예약의 변경 마감 시간이 지났습니다."
         else:
             try:
                 policy_mod.check_student_booking_time(s.start_at, now, pol, enforce_window=mine_active is None)
@@ -121,8 +125,17 @@ def list_slots_for(db: Session, viewer: User, start: datetime, end: datetime,
     return views
 
 
-def my_bookings(db: Session, student: User) -> list[tuple[Booking, int]]:
-    return repo.bookings_of_student(db, student.id, student_updates.ACTIONS)
+def my_bookings(db: Session, student: User) -> list[tuple[Booking, dict]]:
+    result = []
+    for booking, latest in repo.bookings_of_student(db, student.id, student_updates.ACTIONS):
+        # A student has at most one active appointment. History needs no policy read.
+        deadline = (policy_mod.change_deadline(booking.slot.start_at, _policy(db))
+                    if booking.status == "booked" else None)
+        result.append((booking, {
+            "change_deadline": deadline, "can_change": deadline is not None and utcnow() <= deadline,
+            "latest_update_id": latest, "unread_update": latest > booking.student_seen_event_id,
+        }))
+    return result
 
 
 def search_bookings(db: Session, start: datetime | None, end: datetime | None, status: str | None):
@@ -157,6 +170,7 @@ class SlotSpec:
     weekdays: list[int] | None = None
     location: str = ""
     note: str = ""
+    expected_plan_revision: str | None = None
 
 
 def _validate_kind_capacity(kind: str, capacity: int) -> None:
@@ -190,6 +204,7 @@ def preview_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None
     conflicts = repo.overlapping_blocks(db, blocks)
     protected = [s.id for s in conflicts if s.booked_count > 0]
     return {
+        "plan_revision": revisions.plan_revision(blocks, conflicts),
         "created": len(blocks),
         "replaced": len(conflicts),
         "overlap_ids": [s.id for s in conflicts],
@@ -203,6 +218,11 @@ def preview_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None
         ],
         "skipped_blackout_days": [],  # Legacy response key; availability now depends only on slots.
     }
+
+
+def _check_preview(spec: SlotSpec, blocks: list[tuple[datetime, datetime]], conflicts: list[Slot]) -> None:
+    if spec.expected_plan_revision is not None and spec.expected_plan_revision != revisions.plan_revision(blocks, conflicts):
+        raise Conflict("미리보기 이후 일정이 변경됐습니다. 시간을 다시 확인하세요.", code="slot_preview_stale")
 
 
 def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,
@@ -220,6 +240,7 @@ def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,
         # Lock old rows in stable order and re-check within the transaction.
         blocks = _planned_blocks(db, spec, now or utcnow())
         rows = repo.overlapping_blocks(db, blocks, lock=True)
+        _check_preview(spec, blocks, rows)
         if [row.id for row in rows] != expected:
             raise Conflict("상담 시간이 변경됐습니다. 미리보기를 다시 확인하세요",
                            code="slot_preview_stale")
@@ -252,6 +273,7 @@ def create_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None 
     def work():
         blocks = _planned_blocks(db, spec, now or utcnow())
         conflicts = repo.overlapping_blocks(db, blocks)
+        _check_preview(spec, blocks, conflicts)
         if conflicts:
             raise Conflict(f"기존 상담 시간 {len(conflicts)}개와 겹칩니다", code="slot_overlap")
         series = uuid.uuid4().hex if len(blocks) > 1 else None
@@ -273,26 +295,39 @@ def create_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None 
 
 def update_slot(db: Session, actor: User, slot_id: int, *, capacity: int | None = None,
                 kind: str | None = None, location: str | None = None, note: str | None = None,
-                start_at: datetime | None = None, end_at: datetime | None = None) -> Slot:
+                start_at: datetime | None = None, end_at: datetime | None = None,
+                expected_revision: str | None = None) -> Slot:
+    if not _is_staff(actor):
+        raise Forbidden("상담 시간 관리 권한이 없습니다")
+
     def work():
         s = repo.get_slot(db, slot_id, lock=True)
         if s is None:
             raise NotFound("상담 시간을 찾을 수 없습니다")
         if s.status != "open":
             raise Conflict("취소된 상담 시간은 수정할 수 없습니다")
+        revisions.check_slot(s, expected_revision)
         new_kind = kind or s.kind
         new_cap = capacity if capacity is not None else (1 if new_kind == "individual" else s.capacity)
         if new_cap < s.booked_count:
             raise Conflict(f"현재 예약 인원({s.booked_count}명)보다 정원을 줄일 수 없습니다. "
                            "먼저 일부 예약을 조정하세요", code="capacity_below_booked")
         _validate_kind_capacity(new_kind, new_cap)
-        if start_at or end_at:
+        if (start_at and start_at != s.start_at) or (end_at and end_at != s.end_at):
             ns, ne = start_at or s.start_at, end_at or s.end_at
             if s.booked_count > 0:
                 raise Conflict("예약이 있는 상담의 시간은 바꿀 수 없습니다. 예약을 변경한 뒤 수정하세요")
+            if ns.tzinfo is None or ne.tzinfo is None:
+                raise BadRequest("시간대가 포함된 시작·종료 시각이 필요합니다")
             if ne <= ns:
                 raise BadRequest("종료 시각은 시작 시각보다 늦어야 합니다")
+            if not timedelta(minutes=5) <= ne - ns <= timedelta(minutes=240):
+                raise BadRequest("상담은 5분 이상 240분 이하로 등록하세요")
             ensure_weekday(ns, ne)
+            if ns.astimezone(KST).date() != ne.astimezone(KST).date():
+                raise BadRequest("같은 날짜의 시작·종료 시각을 선택하세요")
+            if ns <= utcnow():
+                raise BadRequest("미래 시간만 등록할 수 있습니다")
             if repo.overlapping_open_slots(db, ns, ne, exclude_id=s.id):
                 raise Conflict("다른 상담 시간과 겹칩니다", code="slot_overlap")
             s.start_at, s.end_at = ns, ne
@@ -314,14 +349,22 @@ def update_slot(db: Session, actor: User, slot_id: int, *, capacity: int | None 
     return _atomic(db, work)
 
 
-def cancel_slot(db: Session, actor: User, slot_id: int, force: bool, reason: str) -> dict:
+def cancel_slot(db: Session, actor: User, slot_id: int, force: bool, reason: str, *,
+                expected_revision: str | None = None, expected_booking_ids: list[int] | None = None) -> dict:
+    if not _is_staff(actor):
+        raise Forbidden("상담 시간 관리 권한이 없습니다")
+
     def work():
         s = repo.get_slot(db, slot_id, lock=True)
         if s is None:
             raise NotFound("상담 시간을 찾을 수 없습니다")
         if s.status == "cancelled":
             return {"cancelled_bookings": 0}
+        revisions.check_slot(s, expected_revision)
         active = repo.active_bookings_for_slot(db, s.id)
+        if expected_booking_ids is not None and sorted(expected_booking_ids) != sorted(b.id for b in active):
+            raise Conflict("예약자 명단이 변경되어 취소하지 않았습니다. 최신 명단을 다시 확인하세요.",
+                           code="slot_bookings_changed")
         if active and not force:
             raise Conflict(f"예약된 학생이 {len(active)}명 있습니다. 예약을 함께 취소하려면 force를 지정하세요",
                            code="slot_has_bookings")
@@ -371,18 +414,18 @@ def _check_slot_for(db: Session, actor: User, slot: Slot | None, now: datetime, 
 
 def book(db: Session, actor: User, slot_id: int | None, student_id: int | None = None,
          topic: str = "", now: datetime | None = None, *,
+         expected_slot_revision: str | None = None,
          applicant_name: str = "", student_number: str = "", grade: int | None = None,
          consultation_type: str = "other", consultation_mode: str = "in_person",
          start_at: datetime | None = None, end_at: datetime | None = None, location: str = "") -> Booking:
-    pol = _policy(db)
     unlinked = _is_staff(actor) and student_id is None
-    student = None if unlinked else _resolve_student(db, actor, student_id)
     if unlinked and not applicant_name.strip():
         raise BadRequest("계정 없이 예약하려면 학생 이름을 입력하세요")
     if slot_id is None and not _is_staff(actor):
         raise Forbidden("상담 시간 직접 등록은 교수자·관리자만 가능합니다")
 
     def work():
+        student = None if unlinked else _resolve_student(db, actor, student_id)
         target_slot_id = slot_id
         if target_slot_id is None:
             if not start_at or not end_at or start_at.tzinfo is None or end_at.tzinfo is None:
@@ -414,7 +457,9 @@ def book(db: Session, actor: User, slot_id: int | None, student_id: int | None =
         # populate_existing prevents an earlier identity-map read from staying stale.
         locked = db.scalar(select(Slot).where(Slot.id == target_slot_id).with_for_update()
                            .execution_options(populate_existing=True))
+        pol = _policy(db)
         slot = _check_slot_for(db, actor, locked, now or utcnow(), pol)
+        revisions.check_slot(slot, expected_slot_revision)
         if student is not None and repo.active_booking_of(db, student.id) is not None:
             raise Conflict("이미 진행 중인 상담 예약이 있습니다. 기존 예약을 취소하거나 변경하세요",
                            code="active_booking_exists")
@@ -440,19 +485,20 @@ def book(db: Session, actor: User, slot_id: int | None, student_id: int | None =
 
 
 def cancel(db: Session, actor: User, booking_id: int, reason: str = "",
-           now: datetime | None = None) -> Booking:
-    now = now or utcnow()
-    pol = _policy(db)
+           now: datetime | None = None, *, expected_slot_id: int | None = None) -> Booking:
     staff = _is_staff(actor)
 
     def work():
         b = _visible_booking(db, actor, booking_id, lock=True)
+        if expected_slot_id is not None and b.slot_id != expected_slot_id:
+            raise Conflict("예약 시간이 바뀌어 취소하지 않았습니다. 최신 예약을 다시 확인하세요.", code="booking_changed")
         policy_mod.check_transition(b.status, "cancelled")
         if staff:
             if not reason.strip():
                 raise BadRequest("교수자·관리자 취소에는 사유가 필요합니다")
         else:
-            policy_mod.check_student_cancel_time(b.slot.start_at, now, pol)
+            pol = _policy(db)
+            policy_mod.check_student_cancel_time(b.slot.start_at, now or utcnow(), pol)
         b.status = "cancelled"
         b.cancel_reason = reason[:500]
         repo.release_seat(db, b.slot_id)
@@ -469,16 +515,13 @@ def cancel(db: Session, actor: User, booking_id: int, reason: str = "",
 
 
 def reschedule(db: Session, actor: User, booking_id: int, new_slot_id: int, reason: str = "",
-               now: datetime | None = None, *, expected_slot_id: int | None = None) -> Booking:
+               now: datetime | None = None, *, expected_slot_id: int | None = None,
+               expected_new_slot_revision: str | None = None) -> Booking:
     """Move the existing booking atomically, preserving identity and all history."""
-    pol = _policy(db)
     staff = _is_staff(actor)
 
     def work():
         booking = _visible_booking(db, actor, booking_id, lock=True)
-        # A concurrent move may have committed while this request waited for
-        # the booking lock. Refresh before checking its current slot/status.
-        db.refresh(booking)
         if booking.status != "booked":
             raise Conflict("진행 중인 예약만 변경할 수 있습니다")
         if expected_slot_id is not None and booking.slot_id != expected_slot_id:
@@ -494,10 +537,12 @@ def reschedule(db: Session, actor: User, booking_id: int, new_slot_id: int, reas
         previous = locked[booking.slot_id]
         if previous.status != "open":
             raise Conflict("기존 상담 시간이 취소되었습니다. 새로고침해 주세요")
+        pol = _policy(db)
         checked_at = now or utcnow()  # Recheck the deadline after lock waits.
         if not staff:
             policy_mod.check_student_cancel_time(previous.start_at, checked_at, pol)
         target = _check_slot_for(db, actor, locked.get(new_slot_id), checked_at, pol, rescheduling=True)
+        revisions.check_slot(target, expected_new_slot_revision)
         if not repo.try_take_seat(db, target.id):
             raise Conflict("변경하려는 시간의 정원이 마감되었습니다. 기존 예약은 유지됩니다", code="slot_full")
         old_slot_id = previous.id
@@ -531,8 +576,8 @@ def reschedule(db: Session, actor: User, booking_id: int, new_slot_id: int, reas
 
 
 def set_outcome(db: Session, actor: User, booking_id: int, outcome: str,
-                now: datetime | None = None) -> Booking:
-    now = now or utcnow()
+                now: datetime | None = None, *, expected_status: str | None = None,
+                expected_slot_id: int | None = None) -> Booking:
     if outcome not in ("completed", "no_show"):
         raise BadRequest("완료 또는 미참석만 지정할 수 있습니다")
 
@@ -540,7 +585,11 @@ def set_outcome(db: Session, actor: User, booking_id: int, outcome: str,
         b = _visible_booking(db, actor, booking_id, lock=True)
         if not _is_staff(actor):
             raise Forbidden("권한이 없습니다")
-        if b.slot.start_at > now:
+        if ((expected_slot_id is not None and expected_slot_id != b.slot_id)
+                or (expected_status is not None and expected_status != b.status)):
+            raise Conflict("일정이나 상담 결과가 이미 변경되었습니다. 최신 예약을 다시 확인하세요.",
+                           code="booking_changed")
+        if b.slot.start_at > (now or utcnow()):
             raise Conflict("상담 시작 이후에 처리할 수 있습니다")
         policy_mod.check_transition(b.status, outcome)
         b.status = outcome
@@ -552,7 +601,14 @@ def set_outcome(db: Session, actor: User, booking_id: int, outcome: str,
     return b
 
 
-def set_note(db: Session, actor: User, booking_id: int, note: str) -> Booking:
+def get_note(db: Session, actor: User, booking_id: int) -> str:
+    if not has_permission(actor.role, P.CONSULT_NOTE):
+        raise Forbidden("권한이 없습니다")
+    return _visible_booking(db, actor, booking_id).professor_note
+
+
+def set_note(db: Session, actor: User, booking_id: int, note: str, *,
+             expected_note_revision: str | None = None) -> Booking:
     if not has_permission(actor.role, P.CONSULT_NOTE):
         raise Forbidden("권한이 없습니다")
     if len(note) > 10000:
@@ -560,6 +616,10 @@ def set_note(db: Session, actor: User, booking_id: int, note: str) -> Booking:
 
     def work():
         b = _visible_booking(db, actor, booking_id, lock=True)
+        if note == b.professor_note:
+            return b
+        if expected_note_revision is not None and expected_note_revision != revisions.note_revision(b.professor_note):
+            raise Conflict("다른 화면에서 상담 기록을 수정했습니다. 최신 기록과 비교해 주세요.", code="note_changed")
         b.professor_note = note
         repo.add_event(db, b.id, actor.id, "note_update")
         return b
@@ -600,6 +660,8 @@ def available_days(db: Session, viewer: User, now: datetime | None = None) -> li
     now = now or utcnow()
     pol = _policy(db)
     active = None if _is_staff(viewer) else repo.active_booking_of(db, viewer.id)
+    if active and now > policy_mod.change_deadline(active.slot.start_at, pol):
+        return []
     query = select(Slot.start_at, Slot.end_at).where(
         Slot.status == "open", Slot.booked_count < Slot.capacity, Slot.start_at > now,
         Slot.start_at >= now + timedelta(minutes=pol.booking_deadline_minutes))

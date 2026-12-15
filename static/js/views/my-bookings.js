@@ -22,7 +22,7 @@ function item(root, b) {
   cancelBtn.addEventListener("click", busy(cancelBtn, async () => {
     if (!(await confirmAction("예약 취소", `${fmtDateTime(b.slot.start_at)} 상담을 취소할까요?`, "취소하기", true))) return;
     try {
-      await post(`/api/bookings/${b.id}/cancel`, {});
+      await post(`/api/bookings/${b.id}/cancel`, { expected_slot_id: b.slot.id });
       toast("예약을 취소했습니다.", "success");
     } catch (e) { errorToast(e); }
     await render(root);

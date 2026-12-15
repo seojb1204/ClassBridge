@@ -76,8 +76,12 @@ def check_student_booking_time(slot_start: datetime, now: datetime, policy: Poli
                        code="booking_window")
 
 
+def change_deadline(slot_start: datetime, policy: Policy) -> datetime:
+    return slot_start - timedelta(minutes=policy.booking_deadline_minutes)
+
+
 def check_student_cancel_time(slot_start: datetime, now: datetime, policy: Policy) -> None:
-    if slot_start - now < timedelta(minutes=policy.booking_deadline_minutes):
+    if now > change_deadline(slot_start, policy):
         raise Conflict(f"상담 시작 {policy.booking_deadline_minutes}분 전까지만 취소·변경할 수 있습니다",
                        code="cancel_deadline")
 

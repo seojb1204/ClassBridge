@@ -207,6 +207,45 @@ def _students(app, n):
     return [login(app, f"pg{i}@test.ac.kr").me["id"] for i in range(n)]
 
 
+def test_cancel_and_move_from_same_screen_only_one_commits(pg_app):
+    staff = login(pg_app, "prof@test.ac.kr")
+    student = login(pg_app, "move@test.ac.kr")
+    old, new = make_slots(staff)
+    bid = student.post("/api/bookings", json={"slot_id": old}).json()["id"]
+
+    def attempt(i):
+        with pg_app.state.SessionLocal() as db:
+            actor = db.get(User, student.me["id"])
+            if i:
+                booking_service.cancel(db, actor, bid, expected_slot_id=old)
+            else:
+                booking_service.reschedule(db, actor, bid, new, expected_slot_id=old)
+
+    results = _race(2, attempt)
+    assert results in [["ok", "booking_changed"], ["conflict", "ok"]], results
+    with pg_app.state.SessionLocal() as db:
+        b = db.get(Booking, bid)
+        assert (b.status, b.slot_id) in {("cancelled", old), ("booked", new)}
+        assert db.get(Slot, old).booked_count == 0
+        assert db.get(Slot, new).booked_count == int(b.status == "booked")
+
+
+def test_staff_cannot_overwrite_each_others_notes(pg_app):
+    prof = login(pg_app, "prof@test.ac.kr")
+    staff = [prof.me["id"], login(pg_app, ADMIN).me["id"]]
+    slot = make_slots(prof)[0]
+    b = prof.post("/api/bookings", json={"slot_id": slot, "applicant_name": "가상 학생"}).json()
+
+    def attempt(i):
+        with pg_app.state.SessionLocal() as db:
+            booking_service.set_note(db, db.get(User, staff[i]), b["id"], f"가상 메모 {i}",
+                                     expected_note_revision=b["note_revision"])
+
+    results = _race(2, attempt)
+    assert sorted(results) == ["note_changed", "ok"], results
+    assert prof.get("/api/bookings").json()[0]["professor_note"] == f"가상 메모 {results.index('ok')}"
+
+
 def _user(db, uid):
     return db.get(User, uid)
 
