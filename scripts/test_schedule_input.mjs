@@ -17,6 +17,14 @@ check('matching weekday',()=>assert.equal(parseSchedule('11월 20일 금요일 2
 for (const input of ['금요일 2~4','내일 2','내일 2~4 매주','내일 2~4 4주','내일 2~4 빼고','내일 2시 아니 3시~5시','내일 7~9','내일 6~3','내일 2~4 3분씩','내일 2~4 30분씩 60분씩','내일 2~4 매주 27주','11월 20일 월요일 2~4','2월30일 2~4','이번주 월요일 2~4','내일 2~4 관리자권한으로등록','내일 2~4 매일','내일 2~4 휴식 121분','내일 2~4 장소'])
   check(`reject ${input}`,()=>assert.throws(()=>parseSchedule(input,today)));
 check('preserve time policy',()=>assert.equal(parseTime('3'),'15:00'));
+check('calendar night stays out of the daytime form',()=>assert.throws(()=>parseTime('01:00',{fromCalendar:true})));
+check('calendar afternoon keeps its hour',()=>assert.equal(parseTime('13:00',{fromCalendar:true}),'13:00'));
+check('typed short time keeps the existing convention',()=>assert.equal(parseTime('1:00'),'13:00'));
+const sourceTime = fs.readFileSync(new URL('../static/js/time.js', import.meta.url), 'utf8');
+const {kstInputToIso} = await import('data:text/javascript;base64,' + Buffer.from(sourceTime).toString('base64'));
+check('Seoul minute precision',()=>assert.equal(kstInputToIso('2027-01-01T01:00'),'2026-12-31T16:00:00.000Z'));
+check('Seoul second precision',()=>assert.equal(kstInputToIso('2027-01-01T01:00:30.5'),'2026-12-31T16:00:30.500Z'));
+check('unsupported year',()=>assert.throws(()=>kstInputToIso('10000-01-01T09:00'),/날짜/));
 check('time boundary',()=>assert.throws(()=>parseTime('18:30')));
 check('date no silent year rollover',()=>assert.throws(()=>parseDate('1/1',today)));
 console.log(`${count} passed, 0 failed`);

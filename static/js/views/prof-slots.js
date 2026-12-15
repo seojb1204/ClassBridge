@@ -190,7 +190,10 @@ function createForm(seed, defaultBreak) {
   const sentence = h("input", { type: "text", placeholder: "예: 내일 오후 두시~네시반 30분씩", maxlength: 300 });
   const interpreted = h("p", { class: "notice", role: "status" }, "8~11시는 오전, 12시는 낮, 1~6시는 오후로 해석합니다.");
   const readInputs = () => {
-    const parsed = { date: parseDate(date.value, todayKst()), start: parseTime(start.value), end: parseTime(end.value) };
+    // A timetable cell is already a 24-hour value. Only typed shorthand may infer PM.
+    const parsed = { date: parseDate(date.value, todayKst()),
+      start: parseTime(start.value, { fromCalendar: start.value === seed?.start }),
+      end: parseTime(end.value, { fromCalendar: end.value === seed?.end }) };
     if (parsed.end <= parsed.start) throw new Error("종료 시간은 시작 시간보다 늦어야 합니다.");
     return parsed;
   };
@@ -201,6 +204,7 @@ function createForm(seed, defaultBreak) {
   };
   for (const input of [date, start, end]) input.addEventListener("blur", updateInterpretation);
   date.addEventListener("change", updateInterpretation);
+  if (seed) updateInterpretation();
   let edited = 0, applied = "";
   const applySentence = h("button", { class: "btn", type: "button", onclick: () => {
     try {

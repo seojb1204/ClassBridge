@@ -16,7 +16,7 @@ export function parseDate(value, today) {
   return result;
 }
 
-export function parseTime(value) {
+export function parseTime(value, { fromCalendar = false } = {}) {
   let text = value.trim();
   const period = text.match(/^(오전|오후)/)?.[1];
   text = text.replace(/^(오전|오후)\s*/, "").replace(/시/g, ":").replace(/분/g, "").replace(/\s+/g, ":").replace(/:+/g, ":").replace(/:$/, "");
@@ -28,7 +28,7 @@ export function parseTime(value) {
   if (period) {
     if (hour < 1 || hour > 12) throw new Error("오전·오후 표기는 1~12시로 입력해 주세요.");
     hour = hour % 12 + (period === "오후" ? 12 : 0);
-  } else if (hour >= 1 && hour <= 6) hour += 12;
+  } else if (!fromCalendar && hour >= 1 && hour <= 6) hour += 12;
   if (minute > 59 || hour < 8 || hour > 18 || (hour === 18 && minute !== 0))
     throw new Error("상담 시간은 오전 8시부터 오후 6시까지 입력해 주세요. 7시는 오전·오후를 임의로 정하지 않습니다.");
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;

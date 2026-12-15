@@ -36,7 +36,13 @@ export function nextWeekday(isoDate) {
 
 export function kstInputToIso(localValue) {
   // <input type=datetime-local> 값(한국 시간)을 UTC ISO로
-  return localValue ? new Date(`${localValue}:00+09:00`).toISOString() : null;
+  if (!localValue) return null;
+  // Browsers can return HH:mm or HH:mm:ss, including fractional seconds.
+  const instant = new Date(`${localValue}+09:00`);
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(localValue) || !Number.isFinite(instant.getTime())) {
+    throw new Error("날짜와 한국 시간을 확인해 주세요.");
+  }
+  return instant.toISOString();
 }
 
 export function isoToKstInput(iso) {
