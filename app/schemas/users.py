@@ -34,6 +34,7 @@ class UserPage(BaseModel):
 
 class MeOut(BaseModel):
     id: int
+    preference_key: str
     email: str
     name: str
     role: Role

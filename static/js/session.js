@@ -1,11 +1,22 @@
 // Never put account IDs, session credentials or form contents in browser storage.
 import { get, post, setCsrf } from "./api.js";
+import { migratePreferences } from "./preferences.js";
 import { state } from "./state.js";
 import { errorToast } from "./ui.js";
 
 let channel;
 let leaving = false;
 let signingOut = false;
+const SESSION_SIGNAL = "classbridge-session";
+
+function signal(value) {
+  try {
+    if (channel) return channel.postMessage(value);
+    // Older browsers without BroadcastChannel deliver storage events to other tabs.
+    localStorage.setItem(SESSION_SIGNAL, value);
+    localStorage.removeItem(SESSION_SIGNAL);
+  } catch { /* Server-side session checks still apply if storage is blocked. */ }
+}
 
 function leave(reason) {
   if (leaving) return;
@@ -21,6 +32,7 @@ function leave(reason) {
 }
 
 export function bindSession(me) {
+  migratePreferences(me);
   setCsrf(me.csrf_token, leave);
   // Use server time. A 30-day login is longer than a browser's maximum timeout.
   if (Number.isFinite(me.session_remaining_seconds)) {
@@ -41,14 +53,18 @@ export function bindSession(me) {
   });
   // Other authenticated tabs can be open on a private note or a static page.
   // Only the server can validate the current cookie. Send no tokens over the channel.
-  if ("BroadcastChannel" in window) {
-    channel = new BroadcastChannel("classbridge-session");
-    channel.onmessage = ({data}) => {
-      if (data === "logout") leave("other-tab");
-      if (data === "check" && !leaving) get("/api/me").catch(() => {});
-    };
-    channel.postMessage("check");
+  const receive = value => {
+    if (value === "logout") leave("other-tab");
+    if (value === "check" && !leaving) get("/api/me").catch(() => {});
+  };
+  try {
+    channel = new BroadcastChannel(SESSION_SIGNAL);
+    channel.onmessage = ({data}) => receive(data);
+  } catch {
+    window.addEventListener("storage", e => { if (e.key === SESSION_SIGNAL) receive(e.newValue); });
+    window.addEventListener("focus", () => receive("check"));
   }
+  signal("check");
 }
 
 export async function logout() {
@@ -56,7 +72,7 @@ export async function logout() {
   signingOut = true;
   try {
     await post("/auth/logout");
-    channel?.postMessage("logout");
+    signal("logout");
     leave("logout");
   } catch (error) {
     signingOut = false;

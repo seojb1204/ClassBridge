@@ -1,6 +1,7 @@
 """로그인/로그아웃 및 현재 사용자 정보."""
 from __future__ import annotations
 
+import hmac
 import math
 import re
 import secrets
@@ -156,6 +157,8 @@ def me(request: Request, principal: Principal = Depends(require_login)):
     u = principal.user
     return MeOut(
         id=u.id, email=u.email, name=u.name, role=u.role,
+        # Scope local UI choices without storing an account number or email on shared devices.
+        preference_key=hmac.digest(s.secret_key.encode(), f"ui-v1:{u.id}:{u.google_sub}".encode(), "sha256").hex()[:32],
         permissions=permissions_for(u.role), csrf_token=principal.session.csrf_token,
         session_remaining_seconds=max(0, math.ceil((principal.session.expires_at - utcnow()).total_seconds())),
         features={"surveys": s.feature_surveys, "suggestions": s.feature_suggestions, "ai": s.ai_mode},

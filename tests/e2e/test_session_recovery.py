@@ -9,9 +9,14 @@ from tests.e2e.test_e2e import MOBILE, PC, Session, browser, server  # noqa: F40
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
 
 
-def test_logout_removes_private_dialog_in_another_tab(server, browser):  # noqa: F811
+@pytest.mark.parametrize("use_channel", [True, False])
+def test_logout_removes_private_dialog_in_another_tab(server, browser, use_channel):  # noqa: F811
     base, _ = server
     s = Session(browser, base, "prof@test.ac.kr", PC)
+    if not use_channel:
+        s.ctx.add_init_script("delete window.BroadcastChannel")
+        s.page.reload()
+        expect(s.page.get_by_role("button", name="로그아웃", exact=True)).to_be_visible()
     other = s.ctx.new_page()
     other.goto(base + "/#/slots/new")
     other.get_by_label("장소", exact=True).fill("남아서는 안 되는 상담 초안")
@@ -85,3 +90,50 @@ def test_remembered_session_survives_reload_and_timeout_limit(server, browser): 
             assert data["csrf_token"] not in storage and data["email"] not in storage
     finally:
         ctx.close()
+
+
+def test_student_preferences_survive_upgrade_without_storing_a_raw_account(server, browser):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, "first-prefs@test.ac.kr", MOBILE, service_workers="block")
+    page = s.page
+    first = s.ctx.request.get(base + "/api/me").json()
+    prefix = f"classbridge:{first['id']}:"
+    version = "2026-12-10T01:25:19.412Z"
+    legacy = {prefix + "student-calendar-view": "week", f"classbridge:{first['email']}:announcement-read": version}
+    page.evaluate("values => Object.assign(localStorage, values)", legacy)
+    page.reload()
+    calendar = page.get_by_role("button", name="달력형", exact=True)
+    expect(calendar).to_have_attribute("aria-pressed", "true")
+    storage = page.evaluate("Object.fromEntries(Object.entries(localStorage))")
+    assert not legacy.keys() & storage.keys()
+    opaque = first["preference_key"]
+    assert len(opaque) == 32 and first["email"] not in str(storage)
+    assert storage[f"classbridge:{opaque}:student-calendar-view"] == "week"
+    assert storage[f"classbridge:{opaque}:announcement-read"] == version
+    assert first["csrf_token"] not in str(storage)
+
+    for email, mode in (("second-prefs@test.ac.kr", "false"), (first["email"], "true")):
+        page.locator("#menu-btn").click()
+        page.get_by_role("button", name="로그아웃", exact=True).click()
+        page.get_by_label("이메일").fill(email)
+        page.get_by_role("button", name="개발용 로그인").click()
+        expect(calendar).to_have_attribute("aria-pressed", mode)
+        updated = s.ctx.request.get(base + "/api/me").json()
+        assert (updated["preference_key"] == opaque) == (email == first["email"])
+    s.close()
+
+
+def test_calendar_works_when_browser_blocks_persistent_storage(server, browser):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, "blocked-prefs@test.ac.kr", MOBILE, service_workers="block")
+    s.page.add_init_script("""Object.defineProperty(window, "localStorage", {
+        get() { throw new DOMException("Persistence blocked", "SecurityError"); }
+    })""")
+    s.page.reload()
+    calendar = s.page.get_by_role("button", name="달력형", exact=True)
+    expect(calendar).to_have_attribute("aria-pressed", "false")
+    calendar.click()
+    expect(calendar).to_have_attribute("aria-pressed", "true")
+    s.page.reload()
+    expect(calendar).to_have_attribute("aria-pressed", "false")
+    s.close()
