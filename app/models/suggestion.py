@@ -36,3 +36,5 @@ class SuggestionReply(Base):
     suggestion_id: Mapped[str] = mapped_column(ForeignKey("suggestions.id", ondelete="CASCADE"), index=True)
     content: Mapped[str] = mapped_column(Text)
     created_on: Mapped[date] = mapped_column(Date)
+    # NULL records predate explicit delivery. A private legacy row is never a receipt reply.
+    audience: Mapped[str | None] = mapped_column(String(12), nullable=True)

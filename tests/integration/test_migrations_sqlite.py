@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
@@ -21,6 +22,26 @@ def test_sqlite_upgrade_matches_models_and_downgrade(tmp_path):
     assert "uq_bookings_one_active_per_student" in idx
     command.downgrade(cfg, "base")
     assert set(inspect(eng).get_table_names()) <= {"alembic_version"}
+    eng.dispose()
+
+
+def test_receipt_audience_upgrade_keeps_old_text_private_and_guards_rollback(tmp_path):
+    url = f"sqlite:///{tmp_path}/receipts.db"
+    cfg = Config("alembic.ini")
+    cfg.attributes["database_url"] = url
+    command.upgrade(cfg, "0015")
+    eng = make_engine(url)
+    with eng.begin() as conn:
+        conn.execute(text("INSERT INTO suggestions (id, category, content, submitted_on, status, is_public) "
+                          "VALUES ('a', 'other', 'private', '2026-11-01', 'new', false)"))
+        conn.execute(text("INSERT INTO suggestion_replies (id, suggestion_id, content, created_on) "
+                          "VALUES ('b', 'a', 'memo', '2026-11-02')"))
+    command.upgrade(cfg, "head")
+    with pytest.raises(RuntimeError, match="전달 범위"):
+        command.downgrade(cfg, "0015")
+    with eng.connect() as conn:
+        assert conn.execute(text("SELECT content, audience FROM suggestion_replies")).all() == [("memo", None)]
+        assert conn.execute(text("PRAGMA foreign_key_check")).all() == []
     eng.dispose()
 
 
@@ -94,7 +115,6 @@ def test_expired_migration_preserves_referenced_booking(tmp_path):
         assert booking.status == "booked"  # schema migration alone never changes outcomes
         assert db.query(BookingEvent).filter_by(booking_id=bid).one().detail == "preserve event"
         booking.status = "expired"
-    import pytest
     with pytest.raises(RuntimeError, match="Cannot downgrade"):
         command.downgrade(cfg, "0009")
     with eng.connect() as conn:

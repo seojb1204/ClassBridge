@@ -58,7 +58,9 @@ def test_anonymous_receipt_private_reply_and_trash(app, clients):
         assert saved.receipt_hash != token
     assert guest.post('/api/suggestions/receipt', json={'token': 'a' * 43}).status_code == 404
     assert guest.post('/api/suggestions/receipt', json={'token': item['id']}).status_code == 422
-    assert clients['prof'].post(f"/api/suggestions/{item['id']}/replies", json={'content': '답변입니다'}).status_code == 201
+    assert clients['prof'].post(f"/api/suggestions/{item['id']}/replies", json={
+        'content': '답변입니다', 'audience': 'receipt',
+    }).status_code == 201
     assert guest.post('/api/suggestions/receipt', json={'token': token}).json()['replies'][0]['content'] == '답변입니다'
     assert clients['prof'].post(f"/api/suggestions/{item['id']}/trash").status_code == 204
     assert guest.post('/api/suggestions/receipt', json={'token': token}).status_code == 404

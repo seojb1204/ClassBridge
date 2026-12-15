@@ -997,6 +997,23 @@ button.day-head:hover, button.day-head:focus-visible { background: var(--primary
 .day-picker .day-option small { display: block; font-size: .875rem; }
 .day-picker .day-option:disabled { cursor: default; }
 .day-picker summary { cursor: pointer; padding: .75rem 0; font-weight: 600; }
+.staff-suggestion-note, .suggestion-context {
+  background: var(--bg); border-left: 3px solid var(--muted); padding: 10px 14px;
+  overflow-wrap: anywhere; margin: .5rem 0;
+}
+.suggestion-context { max-height: 18dvh; overflow-y: auto; }
+.staff-suggestion-note p { margin: .25rem 0; }
+.anonymous-page .view { max-width: 780px; }
+.anonymous-page .receipt-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 12px; }
+.anonymous-page .hint { word-break: keep-all; overflow-wrap: anywhere; }
+.suggestion-queue { grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr)); }
+.suggestion-queue .card { max-width: 780px; }
+.suggestion-queue .notice, .suggestion-queue .card p.pre { margin-block: .25rem; }
+.suggestion-scope { display: flex; gap: .25rem .8rem; flex-wrap: wrap; }
+.suggestion-search input { flex: 1 1 190px; min-width: 0; }
+@media (max-width: 450px) {
+  .suggestion-search input { flex-basis: 100%; }
+}
 .day-picker .day-option.cancelled { border: 1px solid var(--line); text-decoration: none; margin-bottom: 5px; }
 @media (max-width: 420px) {
   .modal:has(.day-picker) { padding: 14px; }

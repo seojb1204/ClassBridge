@@ -915,7 +915,7 @@ def test_public_suggestion_reply_trash_and_restore(server, browser):
     card = prof.page.locator(".card").filter(has_text="공개 게시판 회귀 검증 의견")
     card.get_by_role("button", name="답변 달기").click()
     prof.page.locator(".modal textarea").fill("교수자 공개 답변 테스트")
-    prof.page.locator(".modal").get_by_role("button", name="확인", exact=True).click()
+    prof.page.locator(".modal").get_by_role("button", name="공개 답변 등록", exact=True).click()
     card.get_by_text("교수자 공개 답변 테스트").wait_for()
     student.page.reload()
     student.page.get_by_text("교수자 공개 답변 테스트").wait_for()

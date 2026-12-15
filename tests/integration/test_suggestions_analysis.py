@@ -12,7 +12,7 @@ def test_submit_and_read(app, clients):
         assert s1.post("/api/suggestions", json={"category": "lecture", "content": f"의견 {i}"}).status_code == 201
     items = p.get("/api/suggestions").json()
     assert len(items) == 3 and set(items[0]) == {"id", "category", "content", "submitted_on", "status",
-                                             "is_public", "deleted_on", "replies"}
+                                             "is_public", "deleted_on", "replies", "internal_notes", "can_reply_to_receipt"}
     assert p.put(f"/api/suggestions/{items[0]['id']}/status", json={"status": "reviewed"}).json()["status"] == "reviewed"
     stats = p.get("/api/suggestions/stats").json()
     assert stats["total"] == 3 and stats["by_category"] == {"lecture": 3}

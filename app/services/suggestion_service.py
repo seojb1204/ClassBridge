@@ -16,11 +16,12 @@ from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from app.core.errors import BadRequest, NotFound
+from app.core.errors import BadRequest, Conflict, NotFound
 from app.core.rate_limit import RateLimiter
 from app.db import utcnow
 from app.models import Suggestion, User
 from app.models.suggestion import SUGGESTION_CATEGORIES
+from app.repositories import audit
 from app.repositories import suggestions as repo
 from app.services import suggestion_notifications
 from app.timeutil import kst_date
@@ -69,20 +70,25 @@ def search(db: Session, status: str | None, category: str | None, limit: int = 1
     return repo.search(db, status, category, min(max(limit, 1), 500), max(offset, 0))
 
 
-def set_status(db: Session, suggestion_id: str, status: str) -> Suggestion:
+def set_status(db: Session, suggestion_id: str, status: str, *, expected=None, actor=None) -> Suggestion:
     if status not in STATUSES:
         raise BadRequest("상태 값이 올바르지 않습니다")
-    s = repo.get(db, suggestion_id)
+    s = db.get(Suggestion, suggestion_id, with_for_update=True)
     if s is None or s.deleted_on is not None:
         raise NotFound("건의를 찾을 수 없습니다")
+    if expected is not None and expected != s.status:
+        raise Conflict("건의 처리 상태가 변경되었습니다. 최신 내용을 확인해 주세요", code="stale_suggestion")
+    if actor and s.status != status:
+        audit.add(db, actor.id, "suggestion.status", "suggestion", suggestion_id, {"status": status})
     s.status = status
     db.commit()
     return s
 
 
 def stats(db: Session) -> dict:
+    by_status = repo.counts_by(db, Suggestion.status)
     return {
         "by_category": repo.counts_by(db, Suggestion.category),
-        "by_status": repo.counts_by(db, Suggestion.status),
-        "total": sum(repo.counts_by(db, Suggestion.status).values()),
+        "by_status": by_status,
+        "total": sum(by_status.values()),
     }

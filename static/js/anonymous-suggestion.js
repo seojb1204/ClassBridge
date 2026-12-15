@@ -12,10 +12,11 @@ async function signedInStudent() {
   } catch { return null; }
 }
 
-async function submitForm(root) {
+async function submitForm(root, revision) {
   const me = await signedInStudent();
+  if (revision !== viewRevision) return;
   const cat = select(CATS, "lecture");
-  const content = h("textarea", { rows: 6, maxlength: 2000, required: true, placeholder: "자유롭게 의견을 남겨 주세요." });
+  const content = h("textarea", { rows: 6, maxlength: 2000, required: true, autocomplete: "off", placeholder: "자유롭게 의견을 남겨 주세요." });
   const visibility = me ? select([["private", "교수자·관리자에게만 전달"], ["public", "로그인한 이용자에게 공개"]], "private") : null;
   const counter = h("small", { class: "hint" }, "0 / 2000");
   content.addEventListener("input", () => { counter.textContent = `${content.value.length} / 2000`; });
@@ -44,13 +45,14 @@ async function submitForm(root) {
           body: JSON.stringify({ category: cat.value, content: content.value, is_public: false }),
         });
       const r = await response.json();
+      if (revision !== viewRevision || !form.isConnected) return;
       if (!response.ok) throw new Error(r.message || "건의를 제출하지 못했습니다.");
       toast(r.message, "success");
       showReceipt(root, r.receipt_token);
       content.value = "";
       counter.textContent = "0 / 2000";
       if (visibility) visibility.value = "private";
-    } catch (err) { errorToast(err); }
+    } catch (err) { if (revision === viewRevision) errorToast(err); }
   }));
   mount(root, h("section", { class: "suggestion-writer", "aria-label": "익명 건의 작성" },
     h("div", { class: "page-head" }, h("h1", {}, "익명 건의함")),
@@ -64,45 +66,63 @@ async function submitForm(root) {
 }
 
 const root = document.getElementById("view");
-try {
-  const response = await fetch("/api/auth/config", { credentials: "omit", cache: "no-store" });
-  if (!response.ok) throw new Error("건의함을 열지 못했습니다. 다시 시도해 주세요.");
-  if ((await response.json()).suggestions) {
-    if (location.hash.startsWith("#receipt=")) await readReceipt(root);
-    else await submitForm(root);
+let viewRevision = 0;
+async function display() {
+  const revision = ++viewRevision;
+  const hash = location.hash;
+  // Clear private content immediately, including Back, invalid links and refresh
+  // after a staff member has trashed the suggestion. Ignore late requests.
+  mount(root, h("p", { class: "muted page-loading", role: "status" }, "익명 건의함을 불러오는 중입니다…"));
+  try {
+    const response = await fetch("/api/auth/config", { credentials: "omit", cache: "no-store" });
+    if (!response.ok) throw new Error("건의함을 열지 못했습니다.");
+    const config = await response.json();
+    if (revision !== viewRevision || hash !== location.hash) return;
+    if (!config.suggestions) mount(root, h("p", {}, "현재 건의 접수가 중지되었습니다."));
+    else if (hash.startsWith("#receipt=")) await readReceipt(root, hash, revision);
+    else await submitForm(root, revision);
+  } catch (error) {
+    if (revision !== viewRevision) return;
+    mount(root, h("p", { role: "alert", class: "error-box" }, error instanceof TypeError || error instanceof SyntaxError
+      ? "건의함에 연결하지 못했습니다. 인터넷 연결을 확인한 후 다시 시도해 주세요." : error.message),
+    h("button", { class: "btn", onclick: display }, "다시 시도"),
+    h("a", { class: "btn", href: "/static/suggest.html" }, "새 건의 작성"));
   }
-  else mount(root, h("p", {}, "현재 건의 접수가 중지되었습니다."));
-} catch (error) {
-  mount(root, h("p", { role: "alert" }, error.message));
 }
 
 
 function showReceipt(root, token) {
   const url = `${location.origin}/static/suggest.html#receipt=${token}`;
-  const link = h("input", { value: url, readonly: true, "aria-label": "내 건의 확인 링크" });
+  const link = h("input", { value: url, readonly: true, autocomplete: "off", "aria-label": "내 건의 확인 링크" });
   mount(root, h("h1", {}, "건의가 접수되었습니다"),
     h("p", {}, "답변 담당: 교수자·관리자. 아래 링크에서 접수·검토·답변 상태를 확인하세요."),
     h("p", { class: "warn" }, "링크를 가진 사람은 비공개 글과 답변도 볼 수 있습니다. 본인만 보관하세요. 링크를 잃어버리면 계정으로 복구할 수 없습니다."),
-    link, h("button", { class: "btn", onclick: async () => {
+    link, h("div", { class: "actions receipt-actions" }, h("button", { class: "btn", onclick: async () => {
       try { await navigator.clipboard.writeText(url); toast("확인 링크를 복사했습니다", "success"); }
       catch { link.focus(); link.select(); toast("링크를 선택했습니다. 길게 눌러 복사해 주세요."); }
     } }, "확인 링크 복사"), h("a", { class: "btn primary", href: url }, "내 건의 확인"),
     h("a", { class: "btn", href: "/static/suggest.html" }, "새 건의 작성"),
-    h("a", { class: "btn", href: "/#/suggestions" }, "공개 건의 게시판 (로그인 필요)"));
+    h("a", { class: "btn", href: "/#/suggestions" }, "공개 건의 게시판 (로그인 필요)")));
 }
-async function readReceipt(root) {
-  const token = location.hash.slice("#receipt=".length);
+async function readReceipt(root, hash, revision) {
+  const token = hash.slice("#receipt=".length);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("확인 링크가 올바르지 않습니다. 복사한 주소 전체를 확인해 주세요.");
   const response = await fetch("/api/suggestions/receipt", { method: "POST", credentials: "omit", cache: "no-store",
     referrerPolicy: "no-referrer", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
   const data = await response.json();
+  if (revision !== viewRevision || hash !== location.hash) return;
   if (!response.ok) throw new Error(data.message || "확인 링크가 올바르지 않습니다.");
   const status = data.replies.length ? "답변 완료" : ({new: "접수", reviewed: "검토 중", archived: "처리 완료"})[data.status];
   mount(root, h("h1", {}, "내 건의 확인"), h("p", {}, `처리 상태: ${status}`),
-    h("p", {}, data.is_public ? "로그인한 이용자에게 공개된 건의입니다." : "비공개 건의입니다. 교수자·관리자와 확인 링크 소지자만 볼 수 있습니다."),
-    h("p", {}, "답변 담당: 교수자·관리자"), h("section", { class: "panel" }, h("p", {}, data.content)),
-    ...data.replies.map(reply => h("section", { class: "panel" }, h("h2", {}, "답변"), h("p", {}, reply.content))),
-    h("button", { class: "btn", onclick: () => readReceipt(root).catch(errorToast) }, "답변 새로고침"),
-    h("a", { class: "btn", href: "/static/suggest.html" }, "새 건의 작성"),
+    h("p", { class: "hint" }, data.is_public ? "로그인한 이용자에게 공개된 건의입니다." : "교수자·관리자와 확인 링크를 가진 사람만 볼 수 있는 비공개 건의입니다."),
+    h("section", { class: "panel" }, h("h2", {}, "보낸 내용"), h("p", { class: "pre" }, data.content)),
+    ...data.replies.map(reply => h("section", { class: "panel" }, h("h2", {}, "답변"), h("p", { class: "pre" }, reply.content))),
+    h("div", { class: "actions receipt-actions" },
+      h("button", { class: "btn", onclick: display }, "답변 새로고침"),
+      h("a", { class: "btn", href: "/static/suggest.html" }, "새 건의 작성")),
     h("a", { class: "btn", href: "/#/suggestions" }, "공개 건의 게시판 (로그인 필요)"));
 }
-window.addEventListener("hashchange", () => { if (location.hash.startsWith("#receipt=")) readReceipt(root).catch(errorToast); });
+window.addEventListener("hashchange", display);
+window.addEventListener("pagehide", () => { viewRevision++; root.replaceChildren(); });
+window.addEventListener("pageshow", event => { if (event.persisted) display(); });
+await display();

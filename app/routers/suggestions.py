@@ -7,7 +7,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.auth import SESSION_COOKIE, Principal, require
@@ -58,6 +58,16 @@ class SuggestionOut(BaseModel):
 
 class StatusIn(BaseModel):
     status: Literal["new", "reviewed", "archived"]
+    expected_status: Literal["new", "reviewed", "archived"] | None = None
+
+
+class InternalNoteOut(ReplyOut):
+    legacy: bool
+
+
+class StaffSuggestionOut(SuggestionOut):
+    can_reply_to_receipt: bool
+    internal_notes: list[InternalNoteOut]
 
 
 @router.post("", status_code=201, dependencies=[Depends(feature_on)])
@@ -86,13 +96,13 @@ def submit_anonymous(body: SuggestionIn, request: Request, db: Session = Depends
     return {"ok": True, "message": "건의가 익명으로 접수되었습니다", "receipt_token": token}
 
 
-@router.get("", response_model=list[SuggestionOut], dependencies=[Depends(feature_on)])
+@router.get("", response_model=list[StaffSuggestionOut], dependencies=[Depends(feature_on)])
 def search(status: str | None = None, category: str | None = None, limit: int = 100, offset: int = 0,
            trash: bool = False, order: Literal["newest", "oldest"] = "newest",
            p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
-    return with_replies(db, repo.search(db, status, category, min(max(limit, 1), 100), max(offset, 0),
-                                       trash=trash, order=order))
+    return staff_items(db, repo.search(db, status, category, min(max(limit, 1), 100), max(offset, 0),
+                                      trash=trash, order=order))
 
 
 class SearchIn(BaseModel):
@@ -105,12 +115,12 @@ class SearchIn(BaseModel):
     offset: int = Field(default=0, ge=0)
 
 
-@router.post("/search", dependencies=[Depends(feature_on)])
+@router.post("/search", response_model=list[StaffSuggestionOut], dependencies=[Depends(feature_on)])
 def search_content(body: SearchIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
                    db: Session = Depends(get_db)):
     # Search terms stay out of URLs/access logs; never persist them or send to AI.
-    return with_replies(db, repo.search(db, body.status, body.category, body.limit, body.offset,
-                                       trash=body.trash, query=body.query, order=body.order))
+    return staff_items(db, repo.search(db, body.status, body.category, body.limit, body.offset,
+                                      trash=body.trash, query=body.query, order=body.order))
 
 
 @router.get("/stats", dependencies=[Depends(feature_on)])
@@ -122,28 +132,56 @@ def stats(p: Principal = Depends(require(P.SUGGESTION_READ)),
 @router.put("/{suggestion_id}/status", response_model=SuggestionOut, dependencies=[Depends(feature_on)])
 def set_status(suggestion_id: str, body: StatusIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
                db: Session = Depends(get_db)):
-    return svc.set_status(db, suggestion_id, body.status)
+    return svc.set_status(db, suggestion_id, body.status, expected=body.expected_status, actor=p.user)
 
 
-def with_replies(db, items):
-    grouped = {}
-    if items:
-        rows = db.execute(select(SuggestionReply).where(SuggestionReply.suggestion_id.in_([s.id for s in items]))
-                          .order_by(SuggestionReply.created_on, SuggestionReply.id)).scalars()
-        for row in rows:
-            grouped.setdefault(row.suggestion_id, []).append(ReplyOut.model_validate(row))
-    return [SuggestionOut.model_validate(s).model_copy(update={"replies": grouped.get(s.id, [])}) for s in items]
+def _rows(ids):
+    return (select(SuggestionReply).where(SuggestionReply.suggestion_id.in_(ids))
+            .order_by(SuggestionReply.created_on, SuggestionReply.id))
+
+
+def staff_items(db, items):
+    result = {item.id: StaffSuggestionOut(
+        **SuggestionOut.model_validate(item).model_dump(),
+        can_reply_to_receipt=not item.is_public and bool(item.receipt_hash), internal_notes=[],
+    ) for item in items}
+    if result:
+        for row in db.scalars(_rows(list(result))):
+            dest = result[row.suggestion_id]
+            if row.audience in ((None, "public") if dest.is_public else ("receipt",)):
+                dest.replies.append(ReplyOut.model_validate(row))
+            else:
+                dest.internal_notes.append(InternalNoteOut(
+                    **ReplyOut.model_validate(row).model_dump(), legacy=row.audience is None))
+    return list(result.values())
+
+
+def visible_items(db, items):
+    # Exclude internal text at query time, even when the private receipt is valid.
+    result = {item.id: SuggestionOut.model_validate(item) for item in items}
+    if result:
+        public_ids = [item.id for item in items if item.is_public]
+        private_ids = [item.id for item in items if not item.is_public and item.receipt_hash]
+        visible = or_(
+            SuggestionReply.suggestion_id.in_(public_ids) &
+            or_(SuggestionReply.audience.is_(None), SuggestionReply.audience == "public"),
+            SuggestionReply.suggestion_id.in_(private_ids) & (SuggestionReply.audience == "receipt"),
+        )
+        for row in db.scalars(_rows(list(result)).where(visible)):
+            result[row.suggestion_id].replies.append(ReplyOut.model_validate(row))
+    return list(result.values())
 
 
 @router.get("/public", response_model=list[SuggestionOut], dependencies=[Depends(feature_on)])
 def public_board(limit: int = 50, offset: int = 0,
                  p: Principal = Depends(require(P.SLOT_VIEW)),
                      db: Session = Depends(get_db)):
-    return with_replies(db, repo.search(db, None, None, min(max(limit, 1), 100), max(offset, 0), public_only=True))
+    return visible_items(db, repo.search(db, None, None, min(max(limit, 1), 100), max(offset, 0), public_only=True))
 
 
 class ReplyIn(BaseModel):
     content: str = Field(min_length=1, max_length=2000)
+    audience: Literal["staff", "receipt", "public"] | None = None
 
 
 class PurgeIn(BaseModel):
@@ -180,7 +218,7 @@ def delete_selected_trash(body: DeleteSelectedTrashIn, p: Principal = Depends(re
 @router.post("/{sid}/replies", response_model=ReplyOut, status_code=201, dependencies=[Depends(feature_on)])
 def add_reply(sid: str, body: ReplyIn, p: Principal = Depends(require(P.SUGGESTION_READ)),
                      db: Session = Depends(get_db)):
-    return management.reply(db, p.user, sid, body.content)
+    return management.reply(db, p.user, sid, body.content, body.audience)
 
 
 @router.post("/{sid}/trash", status_code=204, dependencies=[Depends(feature_on)])
@@ -205,7 +243,7 @@ class ReceiptIn(BaseModel):
     token: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
-@router.post("/receipt", dependencies=[Depends(feature_on)])
+@router.post("/receipt", response_model=SuggestionOut, dependencies=[Depends(feature_on)])
 def receipt(body: ReceiptIn, response: Response, db: Session = Depends(get_db)):
     # Bearer capability in request body, never URL/access log. No account lookup.
     response.headers["Cache-Control"] = "no-store"
@@ -214,4 +252,4 @@ def receipt(body: ReceiptIn, response: Response, db: Session = Depends(get_db)):
         Suggestion.deleted_on.is_(None)))
     if item is None:
         raise NotFound("확인 링크가 올바르지 않거나 더 이상 조회할 수 없습니다")
-    return with_replies(db, [item])[0]
+    return visible_items(db, [item])[0]

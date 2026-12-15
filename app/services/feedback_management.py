@@ -71,13 +71,20 @@ def _purge_trash_selection(db, actor, ids, confirmation, audit_action):
     db.commit()
     return {"deleted": len(rows)}
 
-def reply(db, actor, sid, content):
+def reply(db, actor, sid, content, audience=None):
     item = suggestion(db, sid)
+    # Older private forms promised staff-only visibility and sent no audience.
+    if audience is None:
+        audience = "public" if item.is_public else "staff"
+    if audience not in ({"public"} if item.is_public else {"staff", "receipt"}):
+        raise BadRequest("건의의 공개 범위에 맞는 답변 방식을 선택해 주세요")
+    if audience == "receipt" and not item.receipt_hash:
+        raise Conflict("확인 링크가 없는 과거 건의입니다. 내부 메모만 남길 수 있습니다")
     result = SuggestionReply(id=str(uuid4()), suggestion_id=sid,
-                             content=clean_content(content), created_on=kst_date(utcnow()))
+                             content=clean_content(content), created_on=kst_date(utcnow()), audience=audience)
     db.add(result)
     item.status = "reviewed"
-    audit_repo.add(db, actor.id, "suggestion.reply", "suggestion", sid)
+    audit_repo.add(db, actor.id, "suggestion.memo" if audience == "staff" else "suggestion.reply", "suggestion", sid)
     db.commit()
     return result
 
