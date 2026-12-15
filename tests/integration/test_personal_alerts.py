@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.models import Notification, Slot, User
 from app.services.personal_alerts import enqueue_due, preferences, scheduled_message
@@ -75,3 +75,66 @@ def test_due_schedule_deduplicates_merges_and_rechecks_cancellations(app, client
         db.commit()
         pref.at = "10:00"
         assert scheduled_message(db, jobs[0].payload, pref, now) is None
+
+
+def test_next_day_reminder_does_not_disappear_into_previous_daily_summary(app, clients):
+    from app.models import AuthSession, PushSubscription
+
+    enable(app)
+    p = clients["prof"]
+    now = datetime(2026, 1, 5, 23, 40, tzinfo=KST)
+    assert p.post("/api/admin/push-subscription", json=subscription()).status_code == 200
+    slots = make_slots(p)
+    for client, slot, name in zip(["s1", "s2"], slots, ["오늘 학생", "내일 학생"], strict=True):
+        result = clients[client].post("/api/bookings", json={"slot_id": slot, "applicant_name": name})
+        assert result.status_code == 201
+    with app.state.SessionLocal() as db:
+        sub = db.scalar(select(PushSubscription))
+        db.get(AuthSession, sub.session_id).expires_at = now + timedelta(days=1)
+        user = db.get(User, p.me["id"])
+        user.alert_preferences = {"daily": True, "at": "23:40", "reminder": True, "instant": False}
+        for sid, minutes in zip(slots, [5, 30], strict=True):
+            slot = db.get(Slot, sid)
+            slot.start_at = now + timedelta(minutes=minutes)
+            slot.end_at = slot.start_at + timedelta(minutes=10)
+        db.commit()
+        enqueue_due(db, now)
+        enqueue_due(db, now + timedelta(seconds=30))
+        jobs = {j.payload["kind"]: j.payload for j in db.scalars(select(Notification).where(Notification.booking_id == 0))}
+        assert set(jobs) == {"daily", "reminder"}
+        pref = preferences(user)
+        summary = scheduled_message(db, jobs["daily"], pref, now)
+        assert "오늘 학생" in summary["body"] and "내일 학생" not in summary["body"]
+        message = scheduled_message(db, jobs["reminder"], pref, now)
+        assert message["title"] == "30분 후 상담" and "내일 학생" in message["body"]
+        assert message["url"] == "/#/bookings"
+        assert "오늘 학생" not in message["body"]
+        assert scheduled_message(db, jobs["reminder"], pref, now + timedelta(minutes=3)) is None
+
+
+def test_scheduling_reads_times_without_loading_applicant_or_subscription_secrets(app, clients):
+    from app.db import utcnow
+    from app.services.notifications import next_worker_delay
+
+    settings = enable(app)
+    p = clients["prof"]
+    p.post("/api/admin/push-subscription", json=subscription())
+    path = "/api/admin/personal-alerts"
+    p.put(path, json={**p.get(path).json(), "reminder": True, "daily": False})
+    now = utcnow()
+    queries = []
+
+    @event.listens_for(app.state.engine, "before_cursor_execute")
+    def count(conn, cursor, statement, *args):
+        queries.append(statement.lower())
+
+    try:
+        with app.state.SessionLocal() as db:
+            enqueue_due(db, now)
+        next_worker_delay(app.state.SessionLocal, settings, now)
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", count)
+    assert not any(any(key in q for key in ("applicant_name", "users.name", "push_subscriptions.endpoint",
+                   "push_subscriptions.subscription")) for q in queries)
+    assert any("min(slots.start_at)" in q for q in queries)
+    assert any("min(notification_outbox.lease_until)" in q for q in queries)

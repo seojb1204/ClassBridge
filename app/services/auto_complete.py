@@ -41,7 +41,7 @@ def complete_elapsed(session_factory, started_at, now):
 def next_delay(session_factory, now):
     """Sleep until a real booking ends, not every 30 seconds when idle.
 
-    Foreground writes wake the worker; six-hour reconciliation covers external
+    Changes to booked consultations wake the worker; six-hour reconciliation covers external
     edits in the documented single-instance deployment.
     """
     with session_factory() as db:

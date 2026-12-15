@@ -3,7 +3,7 @@ import logging
 from datetime import timedelta
 from threading import Event, Thread
 
-from sqlalchemy import exists, or_, select, update
+from sqlalchemy import exists, func, or_, select, update
 from sqlalchemy.orm import aliased
 
 from app.db import utcnow
@@ -120,7 +120,7 @@ def deliver_one(session_factory, sender, settings, now=None, channel="gmail"):
 def next_worker_delay(session_factory, settings, now):
     """Plan the next real outbox retry/reminder without idle DB polling.
 
-    All app writes signal the local worker. Six-hour reconciliation handles
+    Schedule and delivery changes signal the local worker. Six-hour reconciliation handles
     out-of-band edits; the application supports a single server instance.
     """
     due_times = []
@@ -149,25 +149,29 @@ def next_worker_delay(session_factory, settings, now):
                 .order_by(Notification.next_attempt_at).limit(1))
             if pending:
                 due_times.append(pending)
-        leases = db.scalars(select(Notification.lease_until).where(
-            Notification.status == "sending", Notification.channel.in_(channels),
-            Notification.lease_until.is_not(None))).all()
-        due_times.extend(leases)
+        if channels:
+            lease = db.scalar(select(func.min(Notification.lease_until)).where(
+                Notification.status == "sending", Notification.channel.in_(channels)))
+            if lease:
+                due_times.append(lease)
         if settings.push_enabled:
-            active = list(db.execute(devices(now)))
-            for _, user in active:
+            active = devices(now).with_only_columns(User.role, User.alert_preferences, maintain_column_froms=True)
+            needs_reminder = False
+            for user in db.execute(active):
                 pref = preferences(user)
+                needs_reminder |= pref.reminder
                 if pref.daily:
                     for offset in range(8):
                         due = daily_due(pref, now + timedelta(days=offset))
                         if due and due > now:
                             due_times.append(due)
                             break
-            if any(preferences(user).reminder for _, user in active):
-                upcoming = db.scalars(select(Slot.start_at).join(Booking, Booking.slot_id == Slot.id)
+            if needs_reminder:
+                upcoming = db.scalar(select(func.min(Slot.start_at)).join(Booking, Booking.slot_id == Slot.id)
                     .where(Booking.status == "booked", Slot.status == "open",
-                           Slot.start_at > now + timedelta(minutes=30))).all()
-                due_times.extend(start - timedelta(minutes=30) for start in upcoming)
+                           Slot.start_at > now + timedelta(minutes=30)))
+                if upcoming:
+                    due_times.append(upcoming - timedelta(minutes=30))
     return min(21600, max(0.1, (min(due_times) - now).total_seconds())) if due_times else 21600
 
 

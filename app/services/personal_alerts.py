@@ -38,14 +38,15 @@ def devices(now):
                                                    User.role.in_(("professor", "admin")))
 
 
-def schedule_rows(db, now):
+def _scheduled():
+    return (select(Slot.start_at).join(Booking, Booking.slot_id == Slot.id)
+            .where(Booking.status == "booked", Slot.status == "open"))
+
+
+def _today(now):
     day = to_kst(now).date()
-    return db.execute(select(Slot.start_at, Slot.end_at, Booking.applicant_name, User.name).select_from(Slot)
-                      .join(Booking, Booking.slot_id == Slot.id).outerjoin(User, User.id == Booking.student_id)
-                      .where(Booking.status == "booked", Slot.status == "open", Slot.end_at > now,
-                             Slot.start_at >= kst_to_utc(day, time.min),
-                             Slot.start_at < kst_to_utc(day + timedelta(days=1), time.min))
-                      .order_by(Slot.start_at, Booking.id)).all()
+    return _scheduled().where(Slot.end_at > now, Slot.start_at >= kst_to_utc(day, time.min),
+                              Slot.start_at < kst_to_utc(day + timedelta(days=1), time.min))
 
 
 def daily_due(pref, now):
@@ -57,30 +58,36 @@ GRACE = timedelta(minutes=3)
 
 
 def enqueue_due(db, now):
-    rows = None
+    has_today = reminder_starts = None
+    upcoming = now + timedelta(minutes=30)
     insert = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
-    for device, user in db.execute(devices(now)):
-        pref = preferences(user)
+    targets = devices(now).with_only_columns(
+        PushSubscription.id.label("device_id"), User.role, User.alert_preferences, User.email, maintain_column_froms=True)
+    for target in db.execute(targets):
+        pref = preferences(target)
         due = daily_due(pref, now)
         summary = due is not None and due <= now < due + GRACE
         if not summary and not pref.reminder:
             continue
-        if rows is None:
-            rows = schedule_rows(db, now)
-        if not rows:
-            continue
         jobs = []
         if summary:
-            jobs.append(("daily", due, to_kst(now).date().isoformat()))
+            if has_today is None:
+                has_today = db.scalar(_today(now).limit(1)) is not None
+            if has_today:
+                jobs.append(("daily", due, to_kst(now).date().isoformat()))
         if pref.reminder:
-            for start in sorted({r.start_at for r in rows}):
+            if reminder_starts is None:
+                reminder_starts = db.scalars(_scheduled().where(
+                    Slot.start_at > upcoming - GRACE, Slot.start_at <= upcoming).distinct()).all()
+            for start in reminder_starts:
                 when = start - timedelta(minutes=30)
-                if when != due and when <= now < when + GRACE:
+                # A same-time daily summary covers today's bookings only.
+                if when != due or to_kst(start).date() != to_kst(now).date():
                     jobs.append(("reminder", when, str(int(start.timestamp()))))
         for kind, when, key in jobs:
-            stmt = insert(Notification).values(event_key=f"{kind}-{device.id}-{key}", chain_id=-int(when.timestamp()),
-                booking_id=0, payload={"kind": kind, "due": when.isoformat()}, sender="", recipient=user.email,
-                channel="push", subscription_id=device.id, next_attempt_at=now)
+            stmt = insert(Notification).values(event_key=f"{kind}-{target.device_id}-{key}", chain_id=-int(when.timestamp()),
+                booking_id=0, payload={"kind": kind, "due": when.isoformat()}, sender="", recipient=target.email,
+                channel="push", subscription_id=target.device_id, next_attempt_at=now)
             db.execute(stmt.on_conflict_do_nothing(index_elements=[Notification.event_key]))
     db.commit()
 
@@ -89,7 +96,6 @@ def scheduled_message(db, payload, pref, now):
     when = datetime.fromisoformat(payload["due"])
     if not when <= now < when + GRACE:
         return None
-    rows = schedule_rows(db, now)
     daily = payload["kind"] == "daily"
     upcoming = when + timedelta(minutes=30)
     if daily:
@@ -97,10 +103,13 @@ def scheduled_message(db, payload, pref, now):
             return None
     elif not pref.reminder:
         return None
+    # Only read identifying data immediately before delivery and only if enabled.
+    stmt = _today(now) if daily else _scheduled().where(Slot.start_at == upcoming)
+    if pref.names:
+        stmt = stmt.outerjoin(User, User.id == Booking.student_id).add_columns(Booking.applicant_name, User.name)
     groups = defaultdict(list)
-    for start, _, applicant, account in rows:
-        if daily or start == upcoming:
-            groups[start].append(applicant or account)
+    for row in db.execute(stmt.order_by(Slot.start_at, Booking.id)):
+        groups[row.start_at].append((row.applicant_name or row.name or "예약자") if pref.names else None)
     if not groups:
         return None
     day = to_kst(now)
@@ -119,4 +128,5 @@ def scheduled_message(db, payload, pref, now):
     # Keep encrypted Web Push below the provider size limit; the full list opens in the app.
     if len(body.encode()) > 2400:
         body = body.encode()[:2300].decode(errors="ignore") + "… 앱에서 전체 일정 보기"
-    return {"title": title, "body": body, "url": "/#/bookings/today"}
+    url = "/#/bookings/today" if daily or to_kst(upcoming).date() == day.date() else "/#/bookings"
+    return {"title": title, "body": body, "url": url}

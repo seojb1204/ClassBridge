@@ -108,16 +108,32 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
     app.include_router(staff_reminders.router)
     app.include_router(lectures.router)
 
+    # Only successful writes that can change an existing timer or enqueue a
+    # delivery need to wake the single-instance workers. Use the matched
+    # endpoint rather than URL substrings, e.g. a POST search is still a read.
+    schedule_changes = {
+        bookings.create_booking, bookings.cancel_booking, bookings.reschedule_booking,
+        bookings.update_slot, bookings.cancel_slot, bookings.set_outcome,
+    }
+    notification_changes = schedule_changes | {
+        suggestions.submit, suggestions.submit_anonymous,
+        staff_reminders.create, staff_reminders.cancel,
+        notifications.subscribe, notifications.unsubscribe, notifications.remove_device,
+        notifications.save_preferences, notifications.email_delivery, notifications.resolve_notification,
+        admin.change_active, admin.change_role, admin.delete_user, auth.logout,
+    }
+
     @app.middleware("http")
-    async def wake_completion_after_write(request, call_next):
+    async def signal_scheduled_work(request, call_next):
         response = await call_next(request)
-        if (request.method not in {"GET", "HEAD", "OPTIONS"}
-                and request.url.path not in {"/api/staff/notes/search", "/api/suggestions/search",
-                                             "/api/suggestions/receipt", "/api/admin/users/search",
-                                             "/api/bookings/search"}):
+        if request.method in {"GET", "HEAD", "OPTIONS"} or not 200 <= response.status_code < 300:
+            return response
+        endpoint = request.scope.get("endpoint")
+        if endpoint in schedule_changes:
             wake = getattr(app.state, "completion_wake", None)
             if wake is not None:
                 wake.set()
+        if endpoint in notification_changes:
             worker = getattr(app.state, "notification_worker", None)
             if worker is not None:
                 worker.wake()

@@ -1,8 +1,8 @@
 """Idle workers must not keep Neon awake; scheduled work still runs on time."""
 import asyncio
 from datetime import datetime, timedelta
-from threading import Event
 from unittest.mock import Mock
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
@@ -12,7 +12,7 @@ from app.models import AuthSession, Booking, Notification, PushSubscription, Slo
 from app.services import auto_complete
 from app.services.notifications import next_worker_delay
 from app.timeutil import KST
-from tests.conftest import make_slots
+from tests.conftest import future_day, make_slots
 from tests.integration.test_notifications import enable as enable_mail
 from tests.integration.test_push import enable as enable_push
 from tests.integration.test_push import subscription
@@ -29,16 +29,49 @@ def test_health_does_not_touch_database_but_readiness_does(app):
     assert queries == ["SELECT 1"]
 
 
-def test_only_writes_wake_workers(app):
-    app.state.completion_wake = Event()
+def test_only_relevant_successful_writes_wake_workers(app, clients):
+    app.state.completion_wake = Mock()
     app.state.notification_worker = Mock()
     client = TestClient(app)
-    client.get("/healthz")
-    assert not app.state.completion_wake.is_set()
-    app.state.notification_worker.wake.assert_not_called()
-    client.post("/no-such-route")
-    assert app.state.completion_wake.is_set()
-    app.state.notification_worker.wake.assert_called_once()
+    prof, s, admin = clients["prof"], clients["s1"], clients["admin"]
+
+    def signals():
+        return app.state.completion_wake.set.call_count, app.state.notification_worker.wake.call_count
+
+    assert client.get("/healthz").status_code == 200
+    assert signals() == (0, 0)
+    # None of the following ten requests change a booked consultation or schedule a notification.
+    assert client.post("/no-such-route").status_code == 404
+    assert client.post("/api/bookings", json={"slot_id": 10}).status_code == 401
+    assert s.post("/api/bookings", json={}).status_code == 422
+    for _ in range(4):
+        assert prof.post("/api/slots/preview", json={
+            "start_date": str(future_day()), "start_time": "10:00", "end_time": "11:00", "duration_minutes": 30,
+        }).status_code == 200
+    ticket = s.post("/api/support/tickets", json={"title": "질문", "category": "help", "content": "문의"})
+    assert ticket.status_code == 201
+    path = f"/api/support/tickets/{ticket.json()['id']}"
+    seen = s.get(path).json()["updated_at"]
+    assert s.post(path + "/read", json={"updated_at": seen}).status_code == 204
+    assert prof.post("/api/surveys", json={"title": "설문 초안"}).status_code == 201
+    assert signals() == (0, 0)
+    slot = make_slots(prof)[0]
+    assert signals() == (0, 0)
+    booking = s.post("/api/bookings", json={"slot_id": slot})
+    assert booking.status_code == 201
+    assert signals() == (1, 1)
+    assert clients["s2"].post("/api/bookings", json={"slot_id": slot}).status_code == 409
+    assert signals() == (1, 1)
+    assert s.post(f"/api/bookings/{booking.json()['id']}/cancel", json={}).status_code == 200
+    assert signals() == (2, 2)
+    reminder = {"id": str(uuid4()), "recipient_id": prof.me["id"], "message": "가상 알림",
+                "scheduled_at": (utcnow() + timedelta(hours=2)).isoformat()}
+    assert admin.post("/api/admin/staff-reminders", json=reminder).status_code == 201
+    assert signals() == (2, 3)
+    assert admin.put(f"/api/admin/staff-reminders/{reminder['id']}/cancel").status_code == 200
+    assert signals() == (2, 4)
+    assert s.post("/api/suggestions", json={"category": "other", "content": "개선 요청"}).status_code == 201
+    assert signals() == (2, 5)
 
 
 def test_completion_plans_actual_next_end(app, clients):
