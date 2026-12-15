@@ -17,6 +17,27 @@ def test_callback_access_log_strips_query_only():
     assert 'secret' not in record.getMessage() and 'private' not in record.getMessage()
 
 
+@pytest.mark.parametrize("path", ["/api/staff/notes", "/api/admin/users", "/auth/google/login"])
+def test_search_values_never_reach_access_log(path):
+    record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "%s %s %s %s %s",
+                               ("client", "GET", path + "?q=PRIVATE&offset=2", "1.1", 200), None)
+    assert AnonymousAccessLogFilter().filter(record)
+    assert record.args[2] == path and "PRIVATE" not in record.getMessage()
+
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/api/suggestions/receipt/?q=PRIVATE"),
+    ("POST", "/api/suggestions/anonymous/"),
+    ("POST", "/api/surveys/2/responses/?q=PRIVATE"),
+    ("GET", "/api/public-surveys/private-token/"),
+    ("POST", "/api/public-surveys/private-token/responses/?q=PRIVATE"),
+])
+def test_no_access_entry_on_anonymous_redirects(method, path):
+    record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "%s %s %s %s %s",
+                               ("client", method, path, "1.1", 307), None)
+    assert not AnonymousAccessLogFilter().filter(record)
+
+
 @pytest.mark.parametrize('error,expected', [('invalid_grant', 'invalid_grant'), ('SECRET', 'other')])
 def test_token_error_log_uses_fixed_categories(monkeypatch, caplog, error, expected):
     # Alembic fileConfig in earlier migration tests disables existing loggers.

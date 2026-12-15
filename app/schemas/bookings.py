@@ -181,6 +181,12 @@ class ConsultationNoteOut(BaseModel):
     note: str
 
 
+class NoteSearchIn(BaseModel):
+    q: str = Field("", max_length=80)
+    limit: int = Field(20, ge=1, le=50)
+    offset: int = Field(0, ge=0, le=100000)
+
+
 class ConsultationNotesPage(BaseModel):
     total: int
     items: list[ConsultationNoteOut]

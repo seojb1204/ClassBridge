@@ -178,6 +178,7 @@ export function empty(text) { return h("p", { class: "empty" }, text); }
 export function busy(btn, fn) {
   // 중복 클릭 방지: 처리 중 버튼 비활성화
   return async (...args) => {
+    if (args[0]?.type === "submit") args[0].preventDefault();
     if (btn.disabled) return;
     btn.disabled = true;
     try { return await fn(...args); } finally { btn.disabled = false; }

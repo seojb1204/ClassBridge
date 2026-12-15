@@ -64,6 +64,7 @@ def test_professor_dashboard_groups_records_and_keeps_private_notes(app, clients
     assert "student_email" not in by_name["items"][0]
     by_number = prof.get("/api/staff/notes?q=20260001").json()
     assert by_number["items"][0]["booking_id"] == bid1
+    assert prof.post("/api/staff/notes/search", json={"q": "20260001"}).json() == by_number
     by_text = prof.get("/api/staff/notes?q=%ED%95%99%EC%97%85").json()
     assert by_text["total"] == 1 and by_text["items"][0]["booking_id"] == bid2
 
@@ -74,6 +75,11 @@ def test_professor_dashboard_groups_records_and_keeps_private_notes(app, clients
 
 def test_dashboard_restricts_all_study_data_to_staff(app, clients):
     student = clients["s1"]
+    path = "/api/staff/notes/search"
+    assert student.post(path, json={}).status_code == 403
+    assert TestClient(app).post(path, json={}).status_code == 401
+    assert clients["admin"].post(path, json={}).status_code == 200
+    assert clients["prof"].post(path, json={"q": "가" * 81}).status_code == 422
     for path in ("/api/staff/overview", "/api/staff/notes"):
         assert student.get(path).status_code == 403
         assert TestClient(app).get(path).status_code == 401

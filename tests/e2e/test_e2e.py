@@ -547,7 +547,7 @@ def test_student_booking_flow_pc(server, browser):
     today = today_kst(utcnow())
     if SLOT_DAY - timedelta(days=SLOT_DAY.weekday()) > today - timedelta(days=today.weekday()):
         prof.page.get_by_role('button', name='다음 주', exact=True).click()
-    prof.page.locator(".slot.reserved").first.click()
+    prof.page.locator(".slot.reserved").filter(has_text="김테스트").click()
     prof.page.get_by_role("button", name="예약 상세", exact=True).click()
     assert "김테스트" in prof.page.locator(".modal").inner_text()
     assert prof.page.get_by_text("건강·심리 상태 등 민감한 개인정보는 입력하지 마세요.", exact=False).is_visible()
@@ -809,8 +809,16 @@ def test_mobile_student_flow(server, browser):
 
 
 def test_mobile_staff_insights_and_timetable(server, browser):
+    from tests.e2e.quality_helpers import request
+
     base, _ = server
     prof = Session(browser, base, "prof@test.ac.kr", MOBILE)
+    # Create our own note and calendar entry even when run without the PC test.
+    booking = request(prof, "POST", "/api/bookings", {
+        "start_at": f"{SLOT_DAY}T08:00:00+09:00", "end_at": f"{SLOT_DAY}T08:30:00+09:00",
+        "applicant_name": "가상학생 봄",
+    })
+    request(prof, "PUT", f"/api/bookings/{booking['id']}/note", {"note": "모바일 상담 기록 확인"})
     prof.go("/staff/insights")
     tabs = prof.page.locator("#mobile-tabs")
     assert tabs.get_by_role("link", name="상담 기록·통계").count() == 0
@@ -821,7 +829,7 @@ def test_mobile_staff_insights_and_timetable(server, browser):
     prof.page.locator("#staff-overview .insight-metric").first.wait_for(state="visible")
     assert prof.page.locator("#staff-overview .insight-metric").count() >= 5
     assert prof.page.get_by_text("전체 상담 기록", exact=True).is_visible()
-    assert prof.page.locator(".consult-note-card").count() >= 1
+    prof.page.locator(".consult-note-card").filter(has_text="모바일 상담 기록 확인").wait_for()
     assert prof.page.locator("#mobile-tabs").is_visible()
     assert prof.page.evaluate("document.documentElement.scrollWidth") <= MOBILE["width"] + 1
 

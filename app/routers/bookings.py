@@ -19,6 +19,7 @@ from app.schemas.bookings import (
     EventOut,
     MyBookingOut,
     NoteIn,
+    NoteSearchIn,
     OutcomeIn,
     SlotCancelIn,
     SlotCreateIn,
@@ -172,6 +173,13 @@ def staff_notes(q: str = Query("", max_length=80),
                 p: Principal = Depends(require(P.CONSULT_NOTE)),
                 db: Session = Depends(get_db)):
     return insights_svc.notes(db, q, limit, offset)
+
+
+@router.post("/staff/notes/search", response_model=ConsultationNotesPage)
+def search_notes(body: NoteSearchIn, p: Principal = Depends(require(P.CONSULT_NOTE)),
+                 db: Session = Depends(get_db)):
+    """검색어는 주소와 중간 서버의 URL 로그에 남지 않도록 본문으로 받는다."""
+    return insights_svc.notes(db, body.q, body.limit, body.offset)
 
 
 # ── 예약 관리 (교수자·관리자) ──

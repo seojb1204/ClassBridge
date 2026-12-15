@@ -7,9 +7,7 @@ import re
 from fastapi import FastAPI, Request
 
 # 익명 제출 요청은 접근 로그(시각·IP·경로)에 남기지 않는다 → 로그와 응답의 시간 대조 방지
-ANON_PATHS = re.compile(
-    r"^/api/(surveys/\d+/responses|suggestions(?:/anonymous|/receipt)?"
-    r"|public-surveys/[A-Za-z0-9_-]+(?:/responses)?)(\?.*)?$")
+ANON_PATHS = re.compile(r"^/api/(surveys/\d+/responses|suggestions(?:/anonymous|/receipt)?)$")
 
 
 class AnonymousAccessLogFilter(logging.Filter):
@@ -17,11 +15,15 @@ class AnonymousAccessLogFilter(logging.Filter):
         args = record.args
         if isinstance(args, tuple) and len(args) >= 3:
             method, path = str(args[1]), str(args[2])
-            if path.split("?", 1)[0] == "/auth/google/callback":
-                # Never retain authorization codes or state in application logs.
-                record.args = (*args[:2], path.split("?", 1)[0], *args[3:])
-            if ANON_PATHS.match(path) and (method == "POST" or path.startswith("/api/public-surveys/")):
+            # Include redirects from trailing slashes and invalid public tokens.
+            route = path.partition("?")[0]
+            if route.startswith("/api/public-surveys/") or (
+                    method == "POST" and ANON_PATHS.fullmatch(route.rstrip("/"))):
                 return False
+            # Legacy clients may include a name, student ID or note search in
+            # the query string. Do not retain those, OAuth credentials or state.
+            if route.startswith(("/api/", "/auth/")) and route != path:
+                record.args = (*args[:2], route, *args[3:])
         return True
 
 

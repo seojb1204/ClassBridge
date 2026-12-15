@@ -63,5 +63,12 @@ def test_two_staff_compare_notes_without_losing_their_draft(server, browser):  #
     admin.page.get_by_role("button", name="기록 저장").click()
     admin.toast("상담 기록을 저장했습니다.")
     assert request(staff, "GET", f"/api/bookings/{b['id']}/note")["note"] == merged
+    admin.go("/staff/insights")
+    admin.page.get_by_role("searchbox", name="상담 기록 검색").fill("한결")
+    with admin.page.expect_response("**/api/staff/notes/search") as result:
+        admin.page.get_by_role("button", name="검색", exact=True).click()
+    assert result.value.request.method == "POST" and "?" not in result.value.url
+    assert result.value.request.post_data_json["q"] == "한결"
+    expect(admin.page.locator(".consult-note-card")).to_contain_text(merged)
     admin.close()
     staff.close()

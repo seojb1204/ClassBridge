@@ -111,7 +111,9 @@ def create_app(settings: Settings | None = None, identity_verifier=None) -> Fast
     @app.middleware("http")
     async def wake_completion_after_write(request, call_next):
         response = await call_next(request)
-        if request.method not in {"GET", "HEAD", "OPTIONS"}:
+        if (request.method not in {"GET", "HEAD", "OPTIONS"}
+                and request.url.path not in {"/api/staff/notes/search", "/api/suggestions/search",
+                                             "/api/suggestions/receipt"}):
             wake = getattr(app.state, "completion_wake", None)
             if wake is not None:
                 wake.set()

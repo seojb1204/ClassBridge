@@ -1,6 +1,6 @@
 import { exportPanel } from "../components/export-panel.js";
 // 교수자·관리자 전용: 상담 현황 통계와 기존 상담 기록을 한곳에서 열람·수정.
-import { get } from "../api.js";
+import { get, post } from "../api.js";
 import { noteEditor } from "../components/note-editor.js";
 import { fmtDateTime } from "../time.js";
 import { field, h, modal, mount, select, toast } from "../ui.js";
@@ -97,28 +97,37 @@ function notesView(data, refresh, goToOffset) {
 export async function render(root) {
   const periodPicker = select([[7, "최근 7일 + 앞으로 2주"], [30, "최근 30일 + 앞으로 2주"],
     [90, "최근 90일 + 앞으로 2주"], [365, "최근 1년 + 앞으로 2주"]], String(period));
-  const search = h("input", { type: "search", value: query, maxlength: 80,
+  const search = h("input", { type: "search", autocomplete: "off", value: query, maxlength: 80,
     placeholder: "학생 이름·학번·상담 기록 검색", "aria-label": "상담 기록 검색" });
   const statsRoot = h("div", { id: "staff-overview" },
     h("p", { class: "loading" }, "상담 통계를 불러오는 중…"));
   const notesRoot = h("div", { id: "staff-notes" },
     h("p", { class: "loading" }, "상담 기록을 불러오는 중…"));
 
+  let overviewSeq = 0, notesSeq = 0;
   async function loadOverview() {
+    const current = ++overviewSeq;
     try {
       const data = await get(`/api/staff/overview?days=${period}`);
-      mount(statsRoot, overviewView(data));
-    } catch (error) { mount(statsRoot, h("p", { class: "error-box" }, error.message)); }
+      if (current === overviewSeq) mount(statsRoot, overviewView(data));
+    } catch (error) { if (current === overviewSeq) mount(statsRoot, h("p", { class: "error-box" }, error.message)); }
   }
 
   async function loadNotes() {
+    const current = ++notesSeq;
+    notesRoot.setAttribute("aria-busy", "true");
     try {
-      const data = await get(`/api/staff/notes?limit=${LIMIT}&offset=${offset}&q=${encodeURIComponent(query)}`);
+      const data = await post("/api/staff/notes/search", { limit: LIMIT, offset, q: query });
+      if (current !== notesSeq) return;
       mount(notesRoot, notesView(data, () => Promise.all([loadNotes(), loadOverview()]), (next) => {
         offset = next;
         loadNotes();
       }));
-    } catch (error) { mount(notesRoot, h("p", { class: "error-box" }, error.message)); }
+    } catch (error) {
+      if (current === notesSeq) mount(notesRoot, h("p", { class: "error-box" }, error.message));
+    } finally {
+      if (current === notesSeq) notesRoot.removeAttribute("aria-busy");
+    }
   }
 
   const submitSearch = (event) => {
