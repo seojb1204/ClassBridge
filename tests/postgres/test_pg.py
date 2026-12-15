@@ -207,7 +207,10 @@ def _students(app, n):
     return [login(app, f"pg{i}@test.ac.kr").me["id"] for i in range(n)]
 
 
-def test_cancel_and_move_from_same_screen_only_one_commits(pg_app):
+@pytest.mark.parametrize("first", [None, "cancel", "move"])
+def test_cancel_and_move_from_same_screen_only_one_commits(pg_app, first):
+    from app.repositories.bookings import events_for
+
     staff = login(pg_app, "prof@test.ac.kr")
     student = login(pg_app, "move@test.ac.kr")
     old, new = make_slots(staff)
@@ -221,13 +224,24 @@ def test_cancel_and_move_from_same_screen_only_one_commits(pg_app):
             else:
                 booking_service.reschedule(db, actor, bid, new, expected_slot_id=old)
 
-    results = _race(2, attempt)
-    assert results in [["ok", "booking_changed"], ["conflict", "ok"]], results
+    # Cover both orderings deterministically in addition to the unrestricted race.
+    # A cancellation changes the status, whereas a move changes the slot identity.
+    if first is None:
+        results = _race(2, attempt)
+        assert results in [["ok", "booking_changed"], ["bad_transition", "ok"]], results
+        moved = results[0] == "ok"
+    else:
+        moved = first == "move"
+        attempt(0 if moved else 1)
+        with pytest.raises(Conflict) as rejected:
+            attempt(1 if moved else 0)
+        assert rejected.value.code == ("booking_changed" if moved else "bad_transition")
     with pg_app.state.SessionLocal() as db:
         b = db.get(Booking, bid)
-        assert (b.status, b.slot_id) in {("cancelled", old), ("booked", new)}
+        assert (b.status, b.slot_id) == (("booked", new) if moved else ("cancelled", old))
+        assert [event.action for event in events_for(db, bid)] == ["book", "rescheduled" if moved else "cancel"]
         assert db.get(Slot, old).booked_count == 0
-        assert db.get(Slot, new).booked_count == int(b.status == "booked")
+        assert db.get(Slot, new).booked_count == int(moved)
 
 
 def test_staff_cannot_overwrite_each_others_notes(pg_app):
