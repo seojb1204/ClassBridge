@@ -18,8 +18,7 @@ from app.core.errors import AppError, Conflict
 from app.db import utcnow
 from app.models import Booking, Participation, Response, Slot, User
 from app.services import booking_service, survey_service, user_service
-from app.timeutil import kst_date
-from tests.conftest import ADMIN, PG_URL, login, make_settings, make_slots, validate_pg_test_url
+from tests.conftest import ADMIN, PG_URL, future_day, login, make_settings, make_slots, validate_pg_test_url
 
 pytestmark = pytest.mark.skipif(not PG_URL, reason="TEST_PG_URL 미설정")
 
@@ -284,7 +283,7 @@ def test_concurrent_open_slot_creation_cannot_overlap(pg_app):
     """Concurrent professor/admin requests must not create overlapping open slots."""
     prof = login(pg_app, "prof@test.ac.kr")
     prof_id = prof.me["id"]
-    day = kst_date(utcnow()) + timedelta(days=2)
+    day = future_day()
     spec = booking_service.SlotSpec(start_date=day, start_time=time(10, 0),
                                     end_time=time(10, 30), duration_minutes=30)
 
@@ -309,9 +308,10 @@ def test_concurrent_open_slot_creation_cannot_overlap(pg_app):
 def test_replacing_unbooked_slots_preserves_postgres_overlap_constraint(pg_app):
     """Replacing unreserved time keeps the old rows and the exclusion invariant."""
     professor = login(pg_app, "prof@test.ac.kr")
-    old = make_slots(professor, start="10:00", end="11:00", duration=30)
+    day = future_day()
+    old = make_slots(professor, day=day, start="10:00", end="11:00", duration=30)
     spec = {
-        "start_date": kst_date(utcnow()).__add__(timedelta(days=2)).isoformat(),
+        "start_date": day.isoformat(),
         "start_time": "10:00", "end_time": "11:00", "duration_minutes": 60,
     }
     preview = professor.post("/api/slots/preview", json=spec)
@@ -867,7 +867,6 @@ def test_unlinked_concurrent_direct_registration_keeps_one_seat(pg_app):
     from datetime import datetime
 
     from app.timeutil import KST
-    from tests.conftest import future_day
     prof = login(pg_app, "prof@test.ac.kr")
     start = datetime.combine(future_day(), time(14), tzinfo=KST)
     def attempt(i):
