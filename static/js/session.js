@@ -18,6 +18,16 @@ function signal(value) {
   } catch { /* Server-side session checks still apply if storage is blocked. */ }
 }
 
+// The standalone suggestion writer does not bind the main application session.
+export function announceLogout() {
+  if (channel) return signal("logout");
+  try {
+    const temporary = new BroadcastChannel(SESSION_SIGNAL);
+    temporary.postMessage("logout");
+    temporary.close();
+  } catch { signal("logout"); }
+}
+
 function leave(reason) {
   if (leaving) return;
   leaving = true;
@@ -72,7 +82,7 @@ export async function logout() {
   signingOut = true;
   try {
     await post("/auth/logout");
-    signal("logout");
+    announceLogout();
     leave("logout");
   } catch (error) {
     signingOut = false;

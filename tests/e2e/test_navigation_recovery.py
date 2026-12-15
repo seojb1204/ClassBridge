@@ -1,6 +1,5 @@
 """Route recovery and privacy for direct links in the installed web app."""
 import os
-from types import SimpleNamespace
 
 import pytest
 from playwright.sync_api import expect
@@ -20,7 +19,7 @@ def test_incomplete_survey_link_has_safe_recovery_without_a_session_lookup(serve
     page.goto(base + "/#/surveys/public/incomplete")
     expect(page.get_by_role("alert")).to_contain_text("설문 링크", timeout=2500)
     assert not loaded
-    capture(SimpleNamespace(page=page), "invalid-survey")
+    capture(page, "invalid-survey")
     page.get_by_role("link", name="첫 화면으로").click()
     expect(page.get_by_role("button", name="개발용 로그인")).to_be_visible()
     ctx.close()

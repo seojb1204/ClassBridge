@@ -1,6 +1,6 @@
 import { copySiteLink, siteQrButton } from "../components/site-share.js";
 import { api, get, post, put } from "../api.js";
-import { can } from "../state.js";
+import { can, feature } from "../state.js";
 import { go, supportSource } from "../router.js";
 import { supportCounts } from "../support-counts.js";
 import { fmtDateTime } from "../time.js";
@@ -34,9 +34,11 @@ export async function renderHome(root) {
         h("a", { class: "btn primary", href: "#/help/new" }, "문의 작성"),
         h("a", { class: "btn", href: "#/help/mine" }, "내 문의"))),
     h("section", { class: "panel support-guide" }, h("h2", {}, "문의 전에 확인해 주세요"),
-      h("p", {}, "수업·상담 운영에 관한 의견은 기존 건의함을 이용해 주세요. 개발자 문의는 익명이 아니며, 개발자가 계정 이름·이메일과 문의 내용을 확인합니다."),
+      h("p", {}, can("suggestion:submit") && feature("suggestions")
+        ? h("span", {}, "수업·상담 운영에 관한 의견은 ", h("a", { href: "#/suggestions" }, "익명 건의함"), "을 이용해 주세요. ") : null,
+        "개발자 문의에는 작성자 계정이 표시됩니다. 개발자가 계정 이름·이메일과 문의 내용을 확인합니다."),
       h("p", {}, "비밀번호, 인증번호, 다른 사람의 개인정보나 상담 기록은 보내지 마세요. 답변과 처리 상태는 ‘내 문의’에서 확인할 수 있습니다."),
-      h("a", { href: "/privacy", target: "_blank", rel: "noopener" }, "개인정보처리방침")),
+      feature("public_notice") ? h("a", { href: "/privacy", target: "_blank", rel: "noopener" }, "개인정보처리방침") : null),
     // Operator tooling is kept apart from the help cards every user sees.
     can("support:manage") ? h("section", { class: "panel support-operator", "aria-label": "개발자 전용 관리" },
       h("h2", {}, "개발자 전용 · 문의 관리"),

@@ -17,7 +17,9 @@ class AnonymousAccessLogFilter(logging.Filter):
             method, path = str(args[1]), str(args[2])
             # Include redirects from trailing slashes and invalid public tokens.
             route = path.partition("?")[0]
-            if route.startswith("/api/public-surveys/") or (
+            # The configuration request can also be a cookie probe immediately
+            # before private submission. Avoid logging a proxy for its timestamp.
+            if route.rstrip("/") == "/api/auth/config" or route.startswith("/api/public-surveys/") or (
                     method == "POST" and ANON_PATHS.fullmatch(route.rstrip("/"))):
                 return False
             # Legacy clients may include a name, student ID or note search in

@@ -161,7 +161,8 @@ def me(request: Request, principal: Principal = Depends(require_login)):
         preference_key=hmac.digest(s.secret_key.encode(), f"ui-v1:{u.id}:{u.google_sub}".encode(), "sha256").hex()[:32],
         permissions=permissions_for(u.role), csrf_token=principal.session.csrf_token,
         session_remaining_seconds=max(0, math.ceil((principal.session.expires_at - utcnow()).total_seconds())),
-        features={"surveys": s.feature_surveys, "suggestions": s.feature_suggestions, "ai": s.ai_mode},
+        features={"surveys": s.feature_surveys, "suggestions": s.feature_suggestions, "ai": s.ai_mode,
+                  "public_notice": s.public_notice_enabled},
     )
 
 
@@ -171,6 +172,10 @@ def auth_config(request: Request):
     s = request.app.state.settings
     result = {"google": bool(s.google_client_id), "dev_login": s.dev_login_enabled and not s.is_production}
     result["suggestions"] = s.feature_suggestions
+    # Some browser engines attach cookies even with credentials="omit".
+    # Check delivery before a writer sends any private text or receipt token.
+    if request.headers.get("X-Anonymous-Check") == "1":
+        result["private_suggestions_ready"] = SESSION_COOKIE not in request.cookies
     if s.public_notice_enabled:
         result["notice"] = {"version": NOTICE_VERSION, "url": "/privacy", "support_email": s.support_email}
     return result

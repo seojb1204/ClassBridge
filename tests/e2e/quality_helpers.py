@@ -1,7 +1,7 @@
 """Local test fixture operations. UI actions stay in each scenario."""
 from datetime import date, timedelta
 
-from playwright.sync_api import expect
+from playwright.sync_api import Page, expect
 
 from tests.e2e.test_e2e import SHOTS, Session
 
@@ -15,12 +15,15 @@ def request(s: Session, method: str, path: str, payload=None):
     return res.json() if res.status != 204 else None
 
 
-def capture(s: Session, name: str):
-    page = s.page
+def capture(s: Session | Page, name: str):
+    page = s.page if isinstance(s, Session) else s
     viewport = page.viewport_size
     assert page.evaluate("document.documentElement.scrollWidth") <= viewport["width"] + 1
-    page.screenshot(path=str(SHOTS / f"{name}-{viewport['width']}x{viewport['height']}.png"),
-                    animations="disabled")
+    path = SHOTS / f"{name}-{viewport['width']}x{viewport['height']}.png"
+    if isinstance(s, Session):
+        s.capture(path, animations="disabled")
+    else:
+        page.screenshot(path=str(path), animations="disabled")
 
 
 def go_to_day(prof: Session, day: date):

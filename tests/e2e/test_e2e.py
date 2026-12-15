@@ -1,4 +1,4 @@
-"""실제 브라우저(Chromium) E2E. 개발용 로그인을 사용하며 실제 Google 로그인은 검증하지 않는다.
+"""실제 브라우저(기본 Chromium) E2E. 개발용 로그인을 사용하며 실제 Google 로그인은 검증하지 않는다.
 
 실행: RUN_E2E=1 pytest tests/e2e  (스크린샷: E2E_SHOTS 디렉터리, 기본 ./e2e-shots)
 """
@@ -302,6 +302,7 @@ def test_anonymous_survey_qr_and_direct_response(server, browser):
     page.on("request", lambda r: requests.append(r.url))
     page.goto(link)
     page.locator(".survey-form").wait_for()
+    assert not page.locator('a[href="/privacy"]').count()
     assert not any("/api/me" in url for url in requests)
     assert page.get_by_role("link", name="Google 계정으로 로그인").count() == 0
     page.fill("textarea", "사례 설명을 더 듣고 싶어요")
@@ -439,9 +440,15 @@ def local_web_server(tmp_path_factory):
 def browser():
     from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
-        b = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE"))
-        yield b
-        b.close()
+        name = os.getenv("CLASSBRIDGE_BROWSER", "chromium")
+        if name not in {"chromium", "firefox", "webkit"}:
+            pytest.fail("CLASSBRIDGE_BROWSER must be chromium, firefox or webkit")
+        executable = os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE") if name == "chromium" else None
+        b = getattr(pw, name).launch(executable_path=executable)
+        try:
+            yield b
+        finally:
+            b.close()
 
 
 class Session:
@@ -467,7 +474,29 @@ class Session:
         self.page.wait_for_selector(f'body[data-ready="{path}"]', state="attached")
 
     def shot(self, name):
-        self.page.screenshot(path=str(SHOTS / f"{name}.png"), full_page=True)
+        self.capture(SHOTS / f"{name}.png", full_page=True)
+
+    def capture(self, path, **options):
+        # Playwright WebKit injects a temporary inline stylesheet for screenshots,
+        # even with caret="initial". Keep CSP enforced. Only account for its one
+        # known diagnostic inside the screenshot call, never during app actions.
+        start = len(self.errors)
+        self.page.screenshot(path=str(path), **options)
+        diagnostic = ("Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' "
+                      "does not appear in the style-src directive of the Content Security Policy.")
+        if self.ctx.browser.browser_type.name == "webkit" and self.errors[start:] == [diagnostic]:
+            self.errors.pop()
+
+    def private_writer(self):
+        page = self.page
+        page.get_by_role("region", name="익명 건의 작성").wait_for()
+        action = page.get_by_role("button", name="로그아웃하고 비공개로 작성")
+        if action.is_visible():
+            assert not page.locator("textarea").is_visible()
+            action.click()
+            page.locator("textarea").wait_for()
+            assert page.get_by_label("공개 범위").count() == 0
+            assert self.ctx.request.get(self.base + "/api/me").status == 401
 
     def toast(self, text):
         self.page.wait_for_selector(f".toast:has-text('{text}')")
@@ -684,7 +713,8 @@ def test_admin_uses_professor_features_and_changes_role(server, browser):
 
 def test_survey_create_submit_results(server, browser):
     base, _ = server
-    prof = Session(browser, base, "prof@test.ac.kr", PC)
+    # A controlled page may bypass Playwright route hooks in WebKit.
+    prof = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
     prof.go("/surveys/edit/new")
     prof.page.fill(".title-input", "중간 강의 설문")
     prof.page.locator("input[placeholder^='교과목']").fill("항공서비스 실무")
@@ -727,6 +757,7 @@ def test_survey_create_submit_results(server, browser):
     assert "2026-2" in st.page.locator("main").inner_text()
     st.page.click("text=응답하기")
     st.page.locator(".survey-form").wait_for(state="visible")
+    assert not st.page.locator('a[href="/privacy"]').count()
     assert st.page.get_by_text("참여는 선택입니다.", exact=False).is_visible()
     assert st.page.get_by_text("DB·서버 기록", exact=False).is_visible()
     st.page.locator(".scale-choices .check").nth(3).click()
@@ -744,14 +775,16 @@ def test_survey_create_submit_results(server, browser):
     assert "student3" not in prof.page.locator("main").inner_text()
     prof.shot("pc_09_survey_results")
     button = prof.page.get_by_role("button", name="자유응답 분석")
-    pending = []
-    prof.page.route("**/api/analysis", lambda route: pending.append(route))
-    with prof.page.expect_request("**/api/analysis"):
-        button.click()
-    prof.page.get_by_role("button", name="분석 중…", disabled=True).wait_for()
-    assert len(pending) == 1
-    pending.pop().continue_()
+    during = []
+
+    def check_pending(route):
+        during.append(prof.page.get_by_role("button", name="분석 중…", disabled=True).count())
+        route.continue_()
+
+    prof.page.route("**/api/analysis", check_pending)
+    button.click()
     prof.page.locator(".analysis").get_by_text("외부 전송 없이", exact=False).wait_for()
+    assert during == [1]
     prof.close()
 
 
@@ -761,6 +794,7 @@ def test_suggestion_flow(server, browser):
     st.go("/suggestions")
     st.page.get_by_role("link", name="익명 건의하기", exact=True).click()
     st.page.get_by_text("이 건의는 Google 계정과 연결되지 않습니다.", exact=True).wait_for()
+    st.private_writer()
     assert st.page.get_by_text("DB·서버 기록", exact=False).count() == 0
     assert st.page.get_by_text("이름·학번·연락처나", exact=False).count() == 0
     st.shot("pc_student_suggestion_notice")
@@ -772,7 +806,7 @@ def test_suggestion_flow(server, browser):
     assert "x-csrf-token" not in sent.value.all_headers()
     st.toast("익명으로 접수")
     st.close()
-    prof = Session(browser, base, "prof@test.ac.kr", PC)
+    prof = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
     prof.go("/suggestions")
     card = prof.page.locator(".card:has-text('과제 마감')")
     assert card.count() == 1
@@ -847,6 +881,7 @@ def test_mobile_student_flow(server, browser):
     st.shot("mobile_03_my_bookings")
     st.go("/suggestions")
     st.page.get_by_role("link", name="익명 건의하기", exact=True).click()
+    st.private_writer()
     st.page.fill("textarea", "모바일에서 제출")
     st.page.click("text=익명으로 제출")
     st.toast("익명으로 접수")
@@ -1304,6 +1339,7 @@ def test_guest_opens_writer_from_login(server, browser):
     assert not page.get_by_label("이 기기에서 30일간 로그인 유지").is_checked()
     page.get_by_role("link", name="로그인 없이 익명 건의하기").click()
     page.locator("textarea").wait_for()
+    assert not page.locator('a[href="/privacy"]').count()
     assert page.get_by_label("공개 범위").count() == 0
     page.locator("textarea").fill("로그인 없는 접수 확인")
     page.get_by_role("button", name="익명으로 제출").click()

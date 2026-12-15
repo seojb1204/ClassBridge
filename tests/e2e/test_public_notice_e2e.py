@@ -70,6 +70,10 @@ def test_mobile_public_notice_and_direct_login(tmp_path, notice_browser):  # noq
         assert page.get_by_role("heading", name="ClassBridge 개인정보처리방침").is_visible()
         assert page.locator("body").evaluate("el => el.scrollWidth <= window.innerWidth")
         page.screenshot(path=str(SHOTS / "privacy-mobile.png"), full_page=True)
+        page.goto(base + "/static/suggest.html")
+        policy = page.get_by_role("link", name="개인정보처리방침")
+        policy.wait_for()
+        assert policy.get_attribute("href") == "/privacy"
     finally:
         context.close()
         process.terminate()

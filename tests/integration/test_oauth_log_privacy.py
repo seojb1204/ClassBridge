@@ -26,6 +26,7 @@ def test_search_values_never_reach_access_log(path):
 
 
 @pytest.mark.parametrize("method,path", [
+    ("GET", "/api/auth/config"),
     ("POST", "/api/suggestions/receipt/?q=PRIVATE"),
     ("POST", "/api/suggestions/anonymous/"),
     ("POST", "/api/surveys/2/responses/?q=PRIVATE"),

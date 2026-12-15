@@ -24,6 +24,9 @@ def test_anonymous_submit_dedup_and_no_account_link(app, clients):
     path = f"/api/public-surveys/{s['public_token']}"
     page = guest.get(path)
     assert page.status_code == 200 and page.headers["Cache-Control"] == "no-store"
+    assert not page.json()["public_notice"] and not p.get("/api/me").json()["features"]["public_notice"]
+    app.state.settings.public_notice_enabled = True
+    assert guest.get(path).json()["public_notice"] and p.get("/api/me").json()["features"]["public_notice"]
     assert "HttpOnly" in page.headers["set-cookie"]
     headers = {"X-Survey-CSRF": page.json()["csrf_token"]}
     answers = {str(s["questions"][0]["id"]): "설명 예시를 늘려 주세요", str(s["questions"][1]["id"]): 4,

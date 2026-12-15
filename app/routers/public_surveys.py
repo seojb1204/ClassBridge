@@ -60,6 +60,7 @@ def read(token: str, request: Request, db: Session = Depends(get_db)):
     browser_hash = _digest(request, "participation", guest, token)
     done = db.get(GuestParticipation, (s.id, browser_hash)) is not None
     result = JSONResponse({"id": s.id, "title": s.title, "description": s.description,
+                           "public_notice": request.app.state.settings.public_notice_enabled,
                            "access_mode": "anonymous", "participated": done, "is_open": svc.is_open(s, utcnow()),
                            "questions": [QuestionOut.model_validate(q).model_dump() for q in s.questions],
                            "csrf_token": _digest(request, "csrf", guest, token)})

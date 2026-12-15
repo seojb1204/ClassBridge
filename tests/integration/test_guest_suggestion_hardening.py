@@ -9,6 +9,20 @@ PATH = "/api/suggestions/anonymous"
 HEADERS = {"X-Anonymous-Submit": "1"}
 
 
+def test_anonymous_cookie_check_has_no_identity_or_session_lookups(app, clients, monkeypatch):
+    def no_query(*args, **kwargs):
+        raise AssertionError("An anonymous capability check must not read student data")
+
+    monkeypatch.setattr(app.state.SessionLocal.class_, "execute", no_query)
+    url = "/api/auth/config"
+    assert "private_suggestions_ready" not in clients["s1"].get(url).json()
+    for client, expected in ((clients["s1"], False), (TestClient(app), True)):
+        response = client.get(url, headers={"X-Anonymous-Check": "1"})
+        assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
+        assert response.json()["private_suggestions_ready"] is expected
+        assert not {"session", "email", "id", "csrf_token", "name"} & response.json().keys()
+
+
 def test_guest_cannot_publish_but_signed_in_student_can(app, clients):
     guest = TestClient(app)
     body = {"category": "lecture", "content": "공개 시도"}

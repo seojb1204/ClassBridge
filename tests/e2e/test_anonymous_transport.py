@@ -1,0 +1,67 @@
+"""Do not send text or a receipt capability when cookie separation fails."""
+import os
+
+import pytest
+from playwright.sync_api import expect
+
+from tests.e2e.quality_helpers import capture
+from tests.e2e.test_e2e import MOBILE, Session, browser, server  # noqa: F401
+
+pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
+
+
+def test_credential_change_while_writing_requires_explicit_logout_before_private_send(server, browser):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, "student-transport@example.test", MOBILE, service_workers="block")
+    page = s.page
+    checks, sent = [], []
+
+    def simulate_browser(route):
+        assert not route.request.post_data and "x-anonymous-check" in route.request.headers
+        checks.append(route.request.method)
+        route.fulfill(json={"suggestions": True, "private_suggestions_ready": len(checks) != 2})
+
+    page.route("**/api/auth/config", simulate_browser)
+    page.on("request", lambda r: sent.append(r) if r.method == "POST" and "/api/suggestions" in r.url else None)
+    other = s.ctx.new_page()
+    other.goto(base + "/#/my-bookings")
+    other.locator("body[data-ready='/my-bookings']").wait_for()
+    page.goto(base + "/static/suggest.html")
+    entry = page.get_by_label("내용", exact=True)
+    draft = "신청 시간을 점심 전후로도 열어 주세요"
+    entry.fill(draft)
+    submit = page.get_by_role("button", name="익명으로 제출")
+    submit.click()
+    gate = page.get_by_role("button", name="로그아웃하고 비공개로 작성")
+    expect(gate).to_be_visible()
+    assert not sent and len(checks) == 2 and s.ctx.request.get(base + "/api/me").status == 200
+    assert draft not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
+    capture(s, "anonymous-check")
+    gate.click()
+    expect(other.get_by_role("button", name="개발용 로그인")).to_be_visible()
+    expect(entry).to_have_value(draft)
+    expect(page.get_by_label("공개 범위")).to_have_count(0)
+    expect(page.locator(".guest-visibility")).to_contain_text("게시판에 공개되지 않습니다")
+    assert not sent
+    submit.click()
+    expect(page.get_by_role("heading", name="건의가 접수되었습니다")).to_be_visible()
+    assert len(sent) == 1 and sent[0].url == base + "/api/suggestions/anonymous"
+    assert not {"cookie", "x-csrf-token"} & sent[0].all_headers().keys()
+    assert sent[0].post_data_json["is_public"] is False
+    s.close()
+
+
+def test_cookie_probe_blocks_receipt_without_forwarding_the_link_or_loading_an_account(server, browser):  # noqa: F811
+    base, _ = server
+    ctx = browser.new_context(viewport=MOBILE, service_workers="block")
+    try:
+        page = ctx.new_page()
+        urls = []
+        page.on("request", lambda r: urls.append(r.url))
+        page.route("**/api/auth/config", lambda r: r.fulfill(json={"suggestions": True,
+                                                                    "private_suggestions_ready": False}))
+        page.goto(base + "/static/suggest.html#receipt=" + "a" * 43)
+        expect(page.get_by_role("alert")).to_contain_text("조회")
+        assert all("a" * 43 not in url and not url.endswith(("/api/me", "/api/suggestions/receipt")) for url in urls)
+    finally:
+        ctx.close()
