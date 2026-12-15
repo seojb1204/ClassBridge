@@ -103,7 +103,7 @@ export function modal(title, body, actions, { closeOnBack = false, beforeClose =
     box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-label": title,
       tabindex: -1 },
       h("h2", {}, title),
-      h("div", { class: "modal-body" }, body),
+      h("div", { class: "modal-body" }, typeof body === "function" ? body(close) : body),
       h("div", { class: "modal-actions" },
         ...actions.map((action) => h("button", {
           class: action.primary ? "btn primary" : action.danger ? "btn danger" : "btn",

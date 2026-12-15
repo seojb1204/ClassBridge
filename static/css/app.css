@@ -964,3 +964,41 @@ body:has(.registration-sheet) { overflow: hidden; }
   .student-booking-fields .field:has(select) { grid-column: span 3; }
   .student-booking-fields .field:has(select):nth-child(5) { grid-column: 1 / -1; }
 }
+
+/* Weekday buttons reveal full-size rows, including lectures behind consultations. */
+button.day-head { min-width: 0; min-height: 44px; font-family: inherit; color: var(--text);
+  border: 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+button.day-head strong::after { display: inline-block; content: ""; border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0; width: .38em; height: .38em; margin: 0 0 .22em .45em; transform: rotate(45deg); }
+button.day-head:hover, button.day-head:focus-visible { background: var(--primary-weak); color: var(--primary); }
+.week-grid .slot.compact-group { container-type: size; min-width: 0; padding: 0 .2rem;
+  align-items: center; justify-content: center; gap: 2px; white-space: nowrap; line-height: 1.2; }
+.week-grid .compact-group .group-size { font-size: .8rem; }
+@container (width < 100px) {
+  .week-grid .compact-group .slot-time-end { display: block; }
+  .week-grid .compact-group .group-size { font-size: .675rem; }
+}
+@container (height < 54px) {
+  .week-grid .compact-group .slot-time { display: none; }
+}
+@container (height < 34px) {
+  .week-grid .compact-group .slot-meta { display: none; }
+}
+.week-grid .slot.compact-tiny { container-type: size; }
+@container (height < 13px) {
+  .week-grid .slot.compact-tiny > *, .week-grid .slot.compact-group > * { display: none; }
+}
+.modal:has(.day-picker) { display: flex; flex-direction: column; overflow: hidden; max-height: 90dvh; }
+.modal:has(.day-picker) > .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 5px; }
+.day-picker { display: grid; gap: 6px; }
+.day-picker .hint { margin: 0 0 .3rem; }
+.day-picker .day-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
+  gap: .75rem; margin: 0; padding: 9px 12px; font-size: .9rem; width: 100%; min-height: 48px; line-height: 1.45; }
+.day-picker .day-option small { display: block; font-size: .875rem; }
+.day-picker .day-option:disabled { cursor: default; }
+.day-picker summary { cursor: pointer; padding: .75rem 0; font-weight: 600; }
+.day-picker .day-option.cancelled { border: 1px solid var(--line); text-decoration: none; margin-bottom: 5px; }
+@media (max-width: 420px) {
+  .modal:has(.day-picker) { padding: 14px; }
+  .day-picker .day-option { padding-inline: 9px; }
+}

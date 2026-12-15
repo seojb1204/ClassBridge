@@ -1,6 +1,6 @@
 // PC·모바일 주간 시간표 / 모바일 일별 목록 공용 컴포넌트.
 import { addDays, fmtDate, fmtTime, kstParts, mondayOf, todayKst } from "../time.js";
-import { h, errorToast } from "../ui.js";
+import { h, errorToast, modal } from "../ui.js";
 
 const MOBILE = window.matchMedia("(max-width: 720px)");
 const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
@@ -26,6 +26,24 @@ function dayCount(o, slots) {
   return o.dayCountMode === "booked"
     ? slots.filter(s => s.event_type !== "lecture" && s.status !== "cancelled").reduce((sum, s) => sum + (s.bookingCount || 0), 0)
     : slots.filter(s => s.bookable === true).length;
+}
+
+// Both the timetable and notification calendar use the same active headcount
+// and retain completed attendees for record lookup.
+export function staffCalendarSlots(slots, bookings) {
+  const bySlot = new Map();
+  for (const b of bookings) {
+    if (b.status === "cancelled") continue;
+    if (!bySlot.has(b.slot.id)) bySlot.set(b.slot.id, []);
+    bySlot.get(b.slot.id).push(b);
+  }
+  return slots.map(slot => {
+    const related = bySlot.get(slot.id) || [];
+    const count = related.filter(b => b.status === "booked").length;
+    return { ...slot, bookingCount: count,
+      managerState: slot.status === "cancelled" ? null : count ? "reserved" : slot.bookable ? "free" : null,
+      staffBookingNames: related.map(b => b.applicant_name || b.student_name || "이름 미입력").join(", ") };
+  });
 }
 
 export function onLayoutChange(cb) {
@@ -144,6 +162,63 @@ function renderMobile(o, byDay) {
     renderWeekly({ ...o, gridDays: days, compactGrid: true }, byDay));
 }
 
+const minutes = s => (Date.parse(s.end_at) - Date.parse(s.start_at)) / 60000;
+
+// Keep the exact time axis. One button for consecutive short appointments opens
+// a list of their original IDs. Never include a gap, lecture or cancelled time.
+function calendarRuns(events) {
+  const runs = [];
+  const short = s => s.event_type !== "lecture" && s.status !== "cancelled" && minutes(s) < 20;
+  for (const slot of [...events].sort((a, b) => Date.parse(a.start_at) - Date.parse(b.start_at))) {
+    const run = runs.at(-1), last = run?.at(-1);
+    if (last && short(last) && short(slot) && Date.parse(last.end_at) === Date.parse(slot.start_at)) {
+      run.push(slot);
+    } else runs.push([slot]);
+  }
+  return runs;
+}
+
+async function chooseTime(o, day, items, archived = []) {
+  const route = location.hash;
+  const selection = await modal(`${fmtDate(day)} 일정`, close => {
+    const row = s => h("button", { type: "button", class: `day-option ${slotClass(s)}`,
+      dataset: { slotId: s.id, eventType: s.event_type === "lecture" ? "lecture" : "consultation" },
+      disabled: o.studentBooking && !s.bookable && !s.mine && s.event_type !== "lecture",
+      onclick: () => close(s) },
+      h("span", { class: "slot-time" }, `${fmtTime(s.start_at)}–${fmtTime(s.end_at)}`),
+      h("span", { class: "slot-meta" },
+        s.event_type === "lecture" ? "강의 · " : "", slotLabel(s),
+        s.location ? h("small", {}, s.location) : null));
+    const overlap = items.some(l => l.event_type === "lecture" && items.some(s =>
+      s.event_type !== "lecture" && s.status !== "cancelled" && Date.parse(l.start_at) < Date.parse(s.end_at)
+        && Date.parse(l.end_at) > Date.parse(s.start_at)));
+    return h("div", { class: "day-picker" },
+      overlap ? h("p", { class: "hint" }, "강의와 겹치는 시간은 시간표에 상담이 우선 표시됩니다.") : null,
+      items.map(row),
+      archived.length ? h("details", {}, h("summary", {}, `취소한 빈 시간 ${archived.length}건`),
+        h("p", { class: "hint" }, "예약 이력이 없는 시간만 선택해 삭제할 수 있습니다."),
+        archived.map(row)) : null);
+  }, [{ label: "닫기", value: null }], { focusDialog: true, closeOnBack: true });
+  if (selection && location.hash === route) await o.onSlot(selection);
+}
+
+function runButton(o, run, a, b) {
+  const booked = dayCount(o, run);
+  const mine = run.find(s => s.mine);
+  const sample = mine || run.find(s => s.managerState === "reserved") || run.find(s => s.bookable) || run[0];
+  const piece = minutes(run[0]);
+  const count = run.every(s => minutes(s) === piece) ? `${piece}분 × ${run.length}` : `상담 ${run.length}건`;
+  const state = o.dayCountMode === "booked" ? `예약 ${booked}명` : mine ? "내 예약" : `${booked}건 가능`;
+  const time = `${a.time}–${b.time}`;
+  return h("button", { type: "button", class: `${slotClass(sample)} compact-group`,
+    "aria-haspopup": "dialog", "aria-label": `${fmtDate(a.date)} ${time} ${count} · ${state} · 시간 선택`,
+    onclick: () => chooseTime(o, a.date, run).catch(errorToast),
+    dataset: { slotId: run[0].id, slotIds: run.map(s => s.id).join(" "), eventType: "consultation" } },
+    h("span", { class: "slot-time" }, a.time, h("span", { class: "slot-time-end" }, `–${b.time}`)),
+    h("strong", { class: "group-size" }, count),
+    h("span", { class: "slot-meta" }, state));
+}
+
 function renderWeekly(o, byDay) {
   const displayByDay = {};
   for (const slot of consultationFirstEvents(o.slots)) {
@@ -172,7 +247,14 @@ function renderWeekly(o, byDay) {
   for (let d = 0; d < days.length; d++) {
     const day = days[d];
     const weekday = kstParts(`${day}T12:00:00+09:00`).weekday;
-    const head = h("div", { class: `day-head${day === todayKst() ? " is-today" : ""}` }, h("strong", {}, weekday), " ", day.slice(5).replace("-", "/"));
+    const items = byDay[day] || [];
+    const archived = (o.cleanupSlots || []).filter(s => kstParts(s.start_at).date === day);
+    const hasEvents = items.length || archived.length;
+    const head = h(hasEvents ? "button" : "div", { class: `day-head${day === todayKst() ? " is-today" : ""}`,
+      ...(hasEvents ? { type: "button", "aria-haspopup": "dialog", dataset: { day },
+        title: `${fmtDate(day)} 일정 보기`, "aria-label": `${fmtDate(day)} 일정 보기`,
+        onclick: () => chooseTime(o, day, items, archived).catch(errorToast) } : {}) },
+    h("strong", {}, weekday), " ", day.slice(5).replace("-", "/"));
     if (o.dayCountMode === "booked") head.append(h("small", { class: "reserved-day-count" }, `예약 ${dayCount(o, byDay[day] || [])}명`));
     head.style.gridColumn = String(d + 2);
     grid.append(head);
@@ -200,12 +282,13 @@ function renderWeekly(o, byDay) {
     }
   }
   for (let d = 0; d < days.length; d++) {
-    for (const s of displayByDay[days[d]] || []) {
-      const a = kstParts(s.start_at), b = kstParts(s.end_at);
+    for (const run of calendarRuns(displayByDay[days[d]] || [])) {
+      const s = run[0];
+      const a = kstParts(s.start_at), b = kstParts(run.at(-1).end_at);
       const start = (a.hour - minH) * 60 + a.minute;
       const end = (b.hour - minH) * 60 + b.minute;
       const shortConsultation = s.event_type !== "lecture" && end - start <= 30;
-      const btn = h("button", { class: `${slotClass(s)}${shortConsultation ? " compact-short" : ""}${shortConsultation && end - start < 20 ? " compact-tiny" : ""}`, onclick: () => o.onSlot(s.originalSlot || s),
+      const btn = run.length > 1 ? runButton(o, run, a, b) : h("button", { class: `${slotClass(s)}${shortConsultation ? " compact-short" : ""}${shortConsultation && end - start < 20 ? " compact-tiny" : ""}`, onclick: () => o.onSlot(s.originalSlot || s),
         "aria-label": `${fmtDate(a.date)} ${a.time}-${b.time} ${s.event_type === "lecture" ? "강의 · " : ""}${slotLabel(s)}`, dataset: { slotId: s.id, eventType: s.event_type === "lecture" ? "lecture" : "consultation" } },
         h("span", { class: "slot-time" }, a.time, h("span", { class: "slot-time-end" }, `–${b.time}`)),
         h("span", { class: "slot-meta" }, o.compactGrid
@@ -220,7 +303,7 @@ function renderWeekly(o, byDay) {
       btn.style.marginTop = `${1 + (start % STEP) * rowPx / STEP}px`;
       btn.style.marginBottom = `${1 + ((STEP - end % STEP) % STEP) * rowPx / STEP}px`;
       btn.style.gridColumn = String(d + 2);
-      if (s.originalSlot) {
+      if (s.originalSlot || end - start < 20) {
         btn.style.minHeight = "0";
         btn.style.paddingTop = "0";
         btn.style.paddingBottom = "0";

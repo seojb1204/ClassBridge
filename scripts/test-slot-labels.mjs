@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-const source=fs.readFileSync('static/js/components/week-calendar.js','utf8');
-const fn=source.slice(source.indexOf('function slotLabel('),source.indexOf('\n/**',source.indexOf('function slotLabel(')));
-const c={};vm.runInNewContext(fn+';this.label=slotLabel;',c);
+const source=fs.readFileSync('static/js/components/week-calendar.js','utf8')
+  .replace(/^import .*;\r?\n/gm,'').replace(/export /g,'');
+const c={window:{matchMedia:()=>({matches:false})}};
+vm.runInNewContext(source+'\nthis.label=slotLabel; this.count=dayCount;',c);
 assert.equal(c.label({staffBookingNames:'방민서',reason:'마감'}),'방민서');
 assert.equal(c.label({staffBookingNames:'가, 나',reason:'마감'}),'가, 나');
 assert.equal(c.label({staffBookingNames:'방민서',reason:'강의 시간'}),'방민서 · 강의 시간');
@@ -19,8 +20,7 @@ console.log('10 slot-label and cancellation regressions passed');
 
 // A group appointment is one available time for students, but several people
 // for staff. Lectures and cancelled consultation times never add to either total.
-const countFn=source.slice(source.indexOf('function dayCount('),source.indexOf('\nexport function onLayoutChange'));
-const counts={}; vm.runInNewContext(countFn+';this.count=dayCount;',counts);
+const counts = c;
 const day=[
   {status:'open',bookable:true,bookingCount:0},
   {status:'open',kind:'group',bookable:true,bookingCount:3},
@@ -34,3 +34,15 @@ assert.equal(counts.count({dayCountMode:'booked'},[]),0);
 assert.equal(counts.count({},[]),0);
 assert.ok(slots.includes('dayCountMode: "booked"'));
 console.log('5 role-specific day-count regressions passed');
+
+const [filled,empty] = c.staffCalendarSlots([{id:1}, {id:2,bookable:true}], [
+  {slot:{id:1}, status:'booked', applicant_name:'신청자'},
+  {slot:{id:1}, status:'completed', student_name:'완료자'},
+  {slot:{id:2}, status:'cancelled', applicant_name:'취소자'},
+]);
+assert.equal(filled.staffBookingNames, '신청자, 완료자');
+assert.equal(filled.bookingCount, 1);
+assert.equal(filled.managerState, 'reserved');
+assert.equal(empty.staffBookingNames, '');
+assert.equal(empty.managerState, 'free');
+console.log('5 shared calendar roster checks passed');

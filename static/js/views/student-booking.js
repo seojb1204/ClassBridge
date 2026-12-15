@@ -47,7 +47,7 @@ async function draw(root, revealDay = false, background = false) {
   if (!root.isConnected || location.hash !== "#/booking") return;
   const version = ++drawVersion, path = location.hash;
   // Do not let a quick tap select a slot from the previous date while loading.
-  if (!background) root.querySelectorAll("button[data-slot-id]").forEach(button => { button.disabled = true; });
+  if (!background) root.querySelectorAll("button[data-slot-id], button.day-head").forEach(button => { button.disabled = true; });
   let data;
   try {
     data = await Promise.all([

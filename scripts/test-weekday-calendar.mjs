@@ -59,3 +59,18 @@ for(const [cuts,expected] of [
   for(const part of output)assert.equal(part.originalSlot||part,lecture);
 }
 console.log('8 consultation priority, boundary, cancellation and immutable-source cases passed');
+
+vm.runInNewContext('this.runs=calendarRuns',c);
+const first = consult('10:00','10:05'), next = consult('10:05','10:10');
+for (const [items, sizes] of [
+  [[next, first], [2]],
+  [[first, consult('10:10','10:15')], [1, 1]],
+  [[first, {...next,event_type:'lecture'}], [1, 1]],
+  [[first, {...next,status:'cancelled'}], [1, 1]],
+  [[first, consult('10:05','10:25')], [1, 1]],
+]) {
+  const groups = c.runs(items);
+  assert.deepEqual(Array.from(groups, group=>group.length), sizes);
+  assert.equal(groups[0][0], first);
+}
+console.log('5 short appointment grouping and boundary cases passed');

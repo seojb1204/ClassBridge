@@ -10,7 +10,7 @@ import { parseDate, parseSchedule, parseTime, timeLabel } from "../schedule-inpu
 // 교수자·관리자: 등록된 상담 시간으로 예약 가능 여부 관리
 import { del, calendarGet as get, clearCalendarCache, patch, post } from "../api.js";
 import { watchRefresh } from "../live-refresh.js";
-import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, weekNav } from "../components/week-calendar.js";
+import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, staffCalendarSlots, weekNav } from "../components/week-calendar.js";
 import { addDays, fmtDate, fmtDateTime, isoToKstInput, kstInputToIso, kstParts, mondayOf, nextWeekday, todayKst } from "../time.js";
 import { busy, confirmAction, errorToast, field, h, modal, mount, promptText, select, toast } from "../ui.js";
 
@@ -115,19 +115,7 @@ async function draw(root, revealDay = false, registration = false) {
     get(`/api/slots?start=${weekStart}&days=7`), loadLectures(weekStart), get(`/api/bookings?start=${weekStart}&days=7`),
   ]);
   if (version !== drawVersion || location.hash !== path) return;
-  const bySlot = new Map();
-  for (const b of bookings) {
-    if (b.status === "cancelled") continue;
-    if (!bySlot.has(b.slot.id)) bySlot.set(b.slot.id, []);
-    bySlot.get(b.slot.id).push(b);
-  }
-  const enhanced = slots.map(slot => {
-    const related = bySlot.get(slot.id) || [];
-    const count = related.filter(b => b.status === "booked").length;
-    return { ...slot, bookingCount: count,
-      managerState: count ? "reserved" : slot.bookable ? "free" : null,
-      staffBookingNames: related.map(b => b.applicant_name || b.student_name || "이름 미입력").join(", ") };
-  });
+  const enhanced = staffCalendarSlots(slots, bookings);
   mountCalendarPreservingScroll(root, () => [
     h("div", { class: "page-head slots-head" }, h("h1", {}, "시간표"),
       h("div", { class: "head-actions" },
@@ -143,7 +131,7 @@ async function draw(root, revealDay = false, registration = false) {
     } }, h("summary", {}, "공지 · 예약 가능한 날짜"), h("a", { href: "#/announcement" }, "예약 공지 관리")),
     h("div", { class: "calendar-tools" }, calendarLegend(), isMobile() ? null : refreshButton(root)),
     renderCalendar({ navigation: weekNav(weekStart, (w) => { weekStart = w; selectedDay = w; draw(root); }), weekStart, slots: [...enhanced.filter(s => s.status !== "cancelled"), ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), selectedDay, mobileView: "week", simplified: true,
-      dayCountMode: "booked",
+      dayCountMode: "booked", cleanupSlots: enhanced.filter(s => s.status === "cancelled" && s.can_delete),
       onTimeSelect: startRegistrationAt,
       onWeekChange: (w) => { weekStart = w; selectedDay = w; return draw(root); },
       onViewChange: (mode) => { mobileView = mode; draw(root); },

@@ -10,7 +10,7 @@ import { noteEditor } from "../components/note-editor.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
 import { calendarGet, clearCalendarCache, get, post } from "../api.js";
 import { fmtDateTime, fmtDateTimeRange, kstParts, mondayOf, todayKst } from "../time.js";
-import { onLayoutChange, calendarLegend, renderCalendar, weekNav } from "../components/week-calendar.js";
+import { onLayoutChange, calendarLegend, renderCalendar, staffCalendarSlots, weekNav } from "../components/week-calendar.js";
 import {
   STATUS_LABEL, badge, errorToast, field, h, modal, mount, promptText, select, toast,
 } from "../ui.js";
@@ -135,13 +135,7 @@ async function renderCalendarView(root) {
     calendarGet(`/api/bookings?start=${requestedWeek}&days=7`), loadLectures(requestedWeek),
   ]);
   if (version !== calendarVersion || weekStart !== requestedWeek || viewMode !== "calendar" || !(location.hash === "#/bookings" || /^#\/inbox\/\d+$/.test(location.hash)) || !root.isConnected) return;
-  const enhanced = slots.map((slot) => {
-    const related = bookings.filter(b => b.slot.id === slot.id && b.status !== "cancelled");
-    const names = related.map(b => b.applicant_name || b.student_name || "이름 미입력");
-    const count = bookings.filter((b) => b.slot.id === slot.id && b.status === "booked").length;
-    return { ...slot, managerState: slot.status === "cancelled" ? null : count ? "reserved" : slot.bookable ? "free" : null,
-      bookingCount: count, staffBookingNames: names.join(", ") };
-  });
+  const enhanced = staffCalendarSlots(slots, bookings);
   mountCalendarPreservingScroll(root, () => [
     h("div", { class: "page-head" }, h("h1", {}, "예약 관리")),
     todayPanel ||= staffToday(),
@@ -258,7 +252,9 @@ export async function openNotification(root, booking, notification = {}) {
   await render(root);
   if (!root.isConnected) return;
   const path = location.hash;
-  const card = [...root.querySelectorAll('[data-slot-id]')].find(el => el.dataset.slotId === String(booking.slot.id) && el.dataset.eventType === "consultation");
+  const id = String(booking.slot.id);
+  const card = [...root.querySelectorAll('[data-event-type="consultation"]')].find(el =>
+    el.dataset.slotId === id || el.dataset.slotIds?.split(" ").includes(id));
   card?.classList.add("notification-target");
   card?.scrollIntoView({ block: "nearest", behavior: "instant" });
   const body = h("div", { class: "notification-booking-summary" },
