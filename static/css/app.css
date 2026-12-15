@@ -892,7 +892,24 @@ tr[hidden] { display: none; }
 .staff-booking-form, .staff-booking-form .field { min-width: 0; }
 .booking-time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .registration-error:empty { display: none; }
+.registration-next { display: flex; flex-wrap: wrap; gap: 8px; }
+.registration-next .btn { flex-grow: 1; padding-inline: 8px; }
 .staff-booking-form .hint { margin: 0; }
+.selected-slot { padding: 8px 12px; border-left: 3px solid var(--primary); background: var(--bg);
+  overflow-wrap: anywhere; }
+.selected-slot summary { font-size: .9rem; }
+.modal:has(.slot-edit) { display: flex; flex-direction: column; overflow: hidden; }
+.modal:has(.slot-edit) > .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal:has(.slot-edit) > .modal-actions { flex: none; }
+.slot-edit p { margin: 0 0 .6rem; }
+.slot-edit :is(.field, input) { min-width: 0; max-width: 100%; }
+.slot-register { width: 100%; margin: 0 0 .75rem; min-height: 44px; }
+.slot-register:disabled { color: var(--muted); cursor: default; }
+@media (max-width: 420px) {
+  .modal:has(.slot-edit) { max-height: calc(100dvh - 32px); padding: 14px; }
+  .modal:has(.slot-edit) .modal-actions { justify-content: space-between; margin-top: .65rem; }
+  .modal:has(.slot-edit) .modal-actions .btn { padding-inline: .55rem; flex-grow: 1; }
+}
 .student-lookup { min-width: 0; scroll-margin-block: 12px; }
 .export-panel .student-lookup { scroll-margin-block: 10rem 6rem; }
 @media (max-width: 720px) {
@@ -943,6 +960,9 @@ body:has(.registration-sheet) { overflow: hidden; }
     padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px)); }
   .registration-sheet::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 4px;
     background: var(--line); margin: 0 auto 10px; }
+  .registration-sheet:has(.selected-slot) .registration-tabs { margin-bottom: .5rem; }
+  .staff-booking-form:has(.selected-slot) { gap: 6px; }
+  .staff-booking-form:has(.selected-slot) > .btn { margin-top: 4px; }
 }
 
 /* Student decisions stay visible while a long slot description or form scrolls. */

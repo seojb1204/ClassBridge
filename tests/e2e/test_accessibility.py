@@ -51,9 +51,10 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
     assert base.startswith("http://127.0.0.1:")
     prof = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
     day = future_day()
-    slot = request(prof, "POST", "/api/slots", {
+    slots = request(prof, "POST", "/api/slots", {
         "start_date": str(day), "start_time": "09:00", "end_time": "11:00", "duration_minutes": 30,
-    })["slot_ids"][0]
+    })["slot_ids"]
+    slot = slots[0]
     survey = request(prof, "POST", "/api/surveys", {"title": "수업 개선 설문", "min_results": 1, "questions": [
         {"qtype": "scale5", "title": "일정 안내가 명확했나요?", "required": True},
         {"qtype": "long", "title": "자유 의견"}, {"qtype": "dropdown", "title": "학기", "options": ["봄", "가을"]},
@@ -112,6 +113,15 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
         prof.page.get_by_role("button", name="예약 등록", exact=True).click()
         prof.page.locator(".staff-booking-form").wait_for()
 
+    def edit_empty_slot():
+        prof.page.keyboard.press("Escape")
+        prof.page.locator(f'.slot[data-slot-id="{slots[1]}"]').click()
+        prof.page.locator(".slot-edit").wait_for()
+
+    def existing_booking():
+        prof.page.get_by_role("button", name="이 시간에 예약 등록").click()
+        prof.page.locator(".selected-slot").wait_for()
+
     def go(s, path):
         return lambda: s.go(path)
 
@@ -123,7 +133,8 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
     ]))
     issues.update(inspect_views(prof.page, [
         ("timetable", lambda: go_to_day(prof, day)), ("timetable-mobile", small_timetable),
-        ("day", day_picker), ("create", new_slot), ("delegated", staff_booking), ("bookings", restore_width),
+        ("day", day_picker), ("create", new_slot), ("delegated", staff_booking), ("slot-edit", edit_empty_slot),
+        ("existing-booking", existing_booking), ("bookings", restore_width),
         ("announcement", go(prof, "/announcement")), ("notes", go(prof, "/staff/insights")),
         ("edit", go(prof, "/surveys/edit/new")), ("suggestions", go(prof, "/suggestions")),
         ("inbox", go(prof, "/inbox")), ("personal", go(prof, "/personal")),

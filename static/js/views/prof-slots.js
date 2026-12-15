@@ -1,6 +1,6 @@
 import { mountCalendarPreservingScroll } from "../components/calendar-scroll.js";
 import { showStaffSlot } from "./prof-bookings.js";
-import { staffBookingForm } from "../components/book-for-student.js";
+import { canRegisterAt, staffBookingForm } from "../components/book-for-student.js";
 import { prefetchWeeks } from "../calendar-prefetch.js";
 import { loadLectures, lectureEditor, lectureCreateForm } from "../components/lecture-editor.js";
 import { schedulePreview } from "../components/schedule-preview.js";
@@ -28,6 +28,14 @@ let registrationSeed = null;
 export function startRegistrationAt(seed) {
   registrationSeed = seed;
   registrationKind = "consultation";
+  location.hash = "#/slots/new";
+}
+
+function bookAtSlot(slot) {
+  const { date, time: start } = kstParts(slot.start_at);
+  const { time: end } = kstParts(slot.end_at);
+  registrationSeed = { date, start, end, slot };
+  registrationKind = "booking";
   location.hash = "#/slots/new";
 }
 
@@ -336,26 +344,53 @@ async function editSlot(root, s, bookings) {
   const note = h("textarea", { rows: 2, maxlength: 500, "aria-label": "학생 안내" });
   note.value = s.note || "";
   const booked = s.capacity - s.remaining;
-  const startAt = h("input", { type: "datetime-local", value: isoToKstInput(s.start_at), disabled: booked > 0 });
-  const endAt = h("input", { type: "datetime-local", value: isoToKstInput(s.end_at), disabled: booked > 0 });
-  const r = await modal("상담 시간 수정", h("div", {},
+  const startAt = h("input", { type: "datetime-local", value: isoToKstInput(s.start_at), disabled: booked > 0, required: true });
+  const endAt = h("input", { type: "datetime-local", value: isoToKstInput(s.end_at), disabled: booked > 0, required: true });
+  const fields = [startAt, endAt, kind, cap, loc, note];
+  const before = new Map(fields.map(control => [control, control.value]));
+  const modified = control => control.value !== before.get(control);
+  const dirty = () => fields.some(modified);
+  const register = canRegisterAt(s) ? h("button", { class: "btn slot-register", type: "button" }, "이 시간에 예약 등록") : null;
+  const registerHint = h("p", { class: "hint", role: "status", hidden: true }, "수정 내용을 저장한 뒤 예약하세요.");
+  if (register) {
+    const sync = () => {
+      register.disabled = dirty();
+      registerHint.hidden = !register.disabled;
+    };
+    fields.forEach(control => {
+      control.addEventListener("input", sync);
+      control.addEventListener("change", sync);
+    });
+  }
+  const panel = h("div", { class: "slot-edit" },
     h("p", {}, h("strong", {}, fmtDateTime(s.start_at)), ` · 예약 ${booked}명`),
+    register, registerHint,
     booked ? h("p", { class: "warn" }, "예약자가 있는 상담은 시작·종료 시각을 변경할 수 없습니다.") : null,
     field("시작 시각 (한국시간)", startAt), field("종료 시각 (한국시간)", endAt),
-    field("유형", kind), field("정원", cap), field("장소", loc),
-    field("학생 안내", note, "이 시간을 보는 모든 학생에게 공개됩니다.")), [
+    h("div", { class: "booking-time-fields" }, field("유형", kind), field("정원", cap)), field("장소", loc),
+    field("학생 안내", note, "이 시간을 보는 모든 학생에게 공개됩니다."));
+  const r = await modal("상담 시간 수정", close => {
+    register?.addEventListener("click", () => { if (!dirty()) close("register"); });
+    return panel;
+  }, [
     { label: "닫기", value: null },
     { label: "이 시간 취소", danger: true, value: "cancel" },
     { label: "저장", primary: true, handler: async () => {
+      if (fields.some(control => !control.reportValidity())) return false;
       try {
+        panel.inert = true;
         await patch(`/api/slots/${s.id}`, { kind: kind.value, capacity: +cap.value,
           location: loc.value, note: note.value, expected_revision: s.revision,
-          ...(booked ? {} : { start_at: kstInputToIso(startAt.value), end_at: kstInputToIso(endAt.value) }) });
+          ...(!booked && modified(startAt) ? { start_at: kstInputToIso(startAt.value) } : {}),
+          ...(!booked && modified(endAt) ? { end_at: kstInputToIso(endAt.value) } : {}) });
         toast("저장했습니다", "success");
         return true;
       } catch (e) { errorToast(e); return false; }
+      finally { panel.inert = false; }
     } },
-  ]);
+  ], { focusDialog: true, beforeClose: value => value === true || !dirty() ||
+    window.confirm("저장하지 않은 상담 시간 수정 내용을 버릴까요?") });
+  if (r === "register") return bookAtSlot(s);
   if (r === "cancel") {
     let reason = "";
     if (booked > 0) {
@@ -385,8 +420,10 @@ async function openSlot(root, slot, bookings) {
   if (!bookings.some(b => b.slot.id === slot.id)) return editSlot(root, slot, bookings);
   const choice = await modal("상담 일정", h("p", {}, `${fmtDateTime(slot.start_at)} · 예약 ${slot.capacity - slot.remaining}명`), [
     { label: "닫기", value: null }, { label: "시간·장소 설정", value: "slot" },
+    ...(canRegisterAt(slot) ? [{ label: "이 시간에 예약 등록", value: "register" }] : []),
     { label: "예약 상세", primary: true, value: "booking" },
   ]);
+  if (choice === "register") return bookAtSlot(slot);
   if (choice === "slot") await editSlot(root, slot, bookings);
   if (choice === "booking") await showStaffSlot(root, slot, bookings, false, () => { clearCalendarCache(); return draw(root); });
 }
