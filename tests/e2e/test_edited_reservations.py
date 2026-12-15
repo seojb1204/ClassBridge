@@ -24,7 +24,7 @@ def test_student_does_not_cancel_the_new_time_on_an_old_screen(server, browser):
     confirmation = student.page.get_by_role("dialog", name="예약 취소")
     expect(confirmation).to_contain_text("09:00")
     request(staff, "POST", f"/api/bookings/{b['id']}/reschedule", {"new_slot_id": slots[1]})
-    confirmation.get_by_role("button", name="취소하기").click()
+    confirmation.get_by_role("button", name="예약 취소", exact=True).click()
     student.toast("예약 시간이 바뀌어 취소하지 않았습니다")
     expect(student.page.locator(".card.booked")).to_contain_text("09:30")
     assert request(student, "GET", "/api/bookings/mine")[0]["status"] == "booked"

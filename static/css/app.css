@@ -1022,6 +1022,9 @@ body:has(.registration-sheet) { overflow: hidden; }
 .student-booking-fields select { padding-inline: 4px; }
 .booking-confirmed, .booking-deadline { display: flex; align-items: baseline; gap: .15rem .6rem; flex-wrap: wrap; }
 .booking-confirmed { justify-content: space-between; }
+.booking-alert { display: flex; align-items: center; justify-content: space-between; gap: .35rem .5rem; flex-wrap: wrap; }
+.booking-active .booking-alert { margin-block: .4rem; }
+.booking-alert .btn { min-height: 44px; padding: .4rem .6rem; font-size: .9rem; }
 .booking-deadline { color: var(--mine); font-size: .9rem; font-variant-numeric: tabular-nums; }
 .booking-deadline.closed { color: var(--danger); }
 .booking-deadline span { color: var(--text); flex-basis: 100%; }

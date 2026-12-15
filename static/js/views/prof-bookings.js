@@ -9,12 +9,13 @@ import { bookingRoster, bookingType } from "../components/booking-roster.js";
 import { bookingActivity, eventLabels } from "../components/booking-activity.js";
 import { reschedule } from "../components/staff-reschedule.js";
 import { noteEditor } from "../components/note-editor.js";
+import { confirmCancellation } from "../components/booking-cancellation.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
 import { clearCalendarCache, get, saveBooking } from "../api.js";
 import { fmtDateTime, fmtDateTimeRange, kstParts, mondayOf, todayKst } from "../time.js";
 import { onLayoutChange, calendarLegend, renderCalendar, staffCalendarSlots, weekNav } from "../components/week-calendar.js";
 import {
-  STATUS_LABEL, badge, errorToast, field, h, modal, mount, promptText, select, toast,
+  STATUS_LABEL, badge, errorToast, field, h, modal, mount, select, toast,
 } from "../ui.js";
 
 let viewMode = "list";
@@ -105,7 +106,7 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
       } else if (result === "reschedule") {
         await reschedule(b); changed = true; break;
       } else if (result === "cancel") {
-        const reason = await promptText("예약 취소", "취소 사유 (학생에게 표시됨)", { required: true });
+        const reason = await confirmCancellation(b.slot, { studentName: b.applicant_name || b.student_name || "예약 학생" });
         if (reason !== null) {
           await saveBooking({ reason, expected_slot_id: b.slot.id }, b.id, "cancel");
           b.status = "cancelled"; changed = true;

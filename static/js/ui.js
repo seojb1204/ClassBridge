@@ -165,19 +165,6 @@ export async function confirmAction(title, message, label = "확인", danger = f
   return r === true;
 }
 
-export async function promptText(title, label, { required = false, multiline = false, value = "" } = {}) {
-  const input = multiline ? h("textarea", { rows: 5, maxlength: 10000 }) : h("input", { type: "text", maxlength: 500 });
-  input.value = value;
-  const r = await modal(title, h("label", { class: "field" }, label, input), [
-    { label: "취소", value: null },
-    { label: "확인", primary: true, handler: () => {
-      if (required && !input.value.trim()) { input.focus(); toast("내용을 입력하세요", "error"); return false; }
-      return input.value;
-    } },
-  ]);
-  return r;
-}
-
 export function field(label, input, hint) {
   return h("label", { class: "field" }, h("span", { class: "label" }, label), input,
     hint ? h("small", { class: "hint" }, hint) : null);

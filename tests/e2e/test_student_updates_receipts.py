@@ -66,3 +66,25 @@ def test_student_change_read_ack_and_staff_menu(server, browser, viewport):  # n
     navigation.get_by_role('link', name='시간표', exact=True).click()
     expect(staff.page.get_by_role('link', name='+ 일정 등록', exact=True)).to_be_visible()
     staff.close()
+
+
+def test_first_screen_groups_unread_changes_without_marking_old_records_read(server, browser):  # noqa: F811
+    base, _ = server
+    student = Session(browser, base, 'multi-alerts@example.test', MOBILE, service_workers='block')
+    page = student.page
+    slot = {'start_at': '2026-11-20T10:00:00+09:00', 'kind': 'individual', 'location': '상담실'}
+    rows = [{'id': i, 'slot': slot, 'status': state, 'unread_update': unread,
+             'latest_update_id': i if unread else 0}
+            for i, state, unread in [(5, 'completed', False), (4, 'cancelled', True),
+                                     (3, 'booked', False), (2, 'completed', True)]]
+    reads = []
+    page.on('request', lambda r: reads.append(r.url) if r.url.endswith('/read') else None)
+    page.route('**/api/bookings/mine', lambda r: r.fulfill(json=rows))
+    page.reload()
+    expect(page.locator('.booking-alert')).to_contain_text('확인할 예약 알림 2건')
+    page.get_by_role('link', name='내 예약에서 확인').click()
+    cards = page.locator('.card.booking')
+    expect(cards).to_have_count(4)
+    assert cards.evaluate_all('els => els.map(e => e.dataset.bookingId)') == ['3', '4', '2', '5']
+    assert not reads
+    student.close()

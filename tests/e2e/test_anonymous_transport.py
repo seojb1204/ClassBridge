@@ -10,6 +10,33 @@ from tests.e2e.test_e2e import MOBILE, Session, browser, server  # noqa: F401
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
 
 
+def test_writer_keeps_text_if_the_receipt_is_missing_or_the_reply_stalls(server, browser):  # noqa: F811
+    base, _ = server
+    page = browser.new_page(viewport=MOBILE, service_workers="block")
+    page.goto(base + "/static/suggest.html")
+    text = page.get_by_label("내용", exact=True)
+    publish = page.get_by_role("button", name="익명으로 제출")
+    text.fill("수업 자료 요청")
+    page.clock.install()
+    api = base + "/api/suggestions/anonymous"
+    writes = []
+    page.on("request", lambda r: writes.append(r.method) if r.url == api else None)
+    page.route(api, lambda route: route.fulfill(json={"ok": True}), times=1)
+    publish.click()
+    expect(page.get_by_role("alert")).to_contain_text("확인 링크를 받지 못했습니다")
+    page.get_by_role("alert").click()
+    page.route(api, lambda route: None, times=1)
+    with page.expect_request(api):
+        publish.click()
+    page.clock.fast_forward(20_100)
+    expect(page.get_by_role("alert")).to_contain_text("접수 여부를 확인하지 못했습니다")
+    expect(page.get_by_role("link", name="내 건의 확인")).to_have_count(0)
+    expect(text).to_have_value("수업 자료 요청")
+    expect(publish).to_be_enabled()
+    assert writes == ["POST", "POST"]
+    page.context.close()
+
+
 def test_credential_change_while_writing_requires_explicit_logout_before_private_send(server, browser):  # noqa: F811
     base, _ = server
     s = Session(browser, base, "student-transport@example.test", MOBILE, service_workers="block")

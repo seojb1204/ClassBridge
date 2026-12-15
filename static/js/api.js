@@ -37,21 +37,56 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = "GET", body, onHeaders, fileType } = {}) {
+// Include the response body in the deadline. A stalled connection can leave
+// fetch pending even after a server commit. Never replay a mutation here.
+async function withinDeadline(run, write, limit = 20_000) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new ApiError(0, "timeout", write
+        ? "응답이 늦어 처리 결과를 확인하지 못했습니다. 다시 보내기 전에 최신 내역을 확인해 주세요."
+        : "응답이 늦어 연결을 중단했습니다. 잠시 후 다시 시도해 주세요."));
+      controller.abort();
+    }, limit);
+  });
+  try { return await Promise.race([timeout, run(controller.signal)]); }
+  finally { clearTimeout(timer); }
+}
+
+// Guest endpoints choose their own credentials and CSRF headers. Do not
+// inherit the logged-in session, including when reading a private receipt.
+export function guestJSON(path, options, write = false) {
+  return withinDeadline(async signal => {
+    const response = await fetch(path, { ...options, signal });
+    return { response, data: await response.json() };
+  }, write);
+}
+
+export async function api(path, options = {}) {
+  const { method = "GET", fileType } = options;
   const changesData = method !== "GET" && !path.endsWith("/search");
   if (changesData) clearCalendarCache();
+  try {
+    return await withinDeadline(signal => request(path, options, signal, changesData),
+      changesData, fileType ? 120_000 : path === "/api/analysis" ? 60_000 : undefined);
+  } finally {
+    if (changesData) clearCalendarCache();
+  }
+}
+
+async function request(path, { method = "GET", body, onHeaders, fileType }, signal, changesData) {
   const headers = { Accept: fileType || "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const session = csrfToken;
   if (session && (path.startsWith("/api/") || path === "/auth/logout")) headers["X-CSRF-Token"] = session;
   let res;
   try {
-    res = await fetch(path, { method, headers, credentials: "same-origin",
+    res = await fetch(path, { method, headers, signal, credentials: "same-origin",
       body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, "network", "네트워크 오류입니다. 연결을 확인한 뒤 다시 시도하세요.");
   }
-  if (changesData) clearCalendarCache();
   if (res.status === 204 && method !== "GET") return null;
   if (fileType && res.ok) {
     if (res.headers.get("Content-Type")?.split(";")[0] !== fileType) {
@@ -68,6 +103,7 @@ export async function api(path, { method = "GET", body, onHeaders, fileType } = 
   }
   let data = null;
   try { data = await res.json(); } catch { /* Invalid or interrupted JSON is never a success. */ }
+  if (signal.aborted) return;
   if (!res.ok) {
     if (session && session === csrfToken && (res.status === 401 || (res.status === 403 && data?.error === "csrf"))) {
       onInvalidSession?.(res.status === 401 ? "expired" : "changed");

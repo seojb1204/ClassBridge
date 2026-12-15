@@ -1,5 +1,5 @@
 // 설문 목록(교수자/학생), 응답 화면, 결과 화면
-import { get, post, saveExport } from "../api.js";
+import { get, guestJSON, post, saveExport } from "../api.js";
 import { go } from "../router.js";
 import { can } from "../state.js";
 import { fmtDateTime } from "../time.js";
@@ -99,6 +99,7 @@ export async function renderTake(root, { id }) {
   mount(root, renderForm(s, async (answers) => {
     try {
       const r = await post(`/api/surveys/${id}/responses`, { answers });
+      if (r?.ok !== true) throw new Error("접수 여부를 확인하지 못했습니다. 설문에서 참여 여부를 확인해 주세요.");
       toast(r.message, "success");
       mount(root, h("div", { class: "notice success" }, "응답이 익명으로 제출되었습니다. 감사합니다."),
         h("a", { class: "btn", href: "#/surveys" }, "설문 목록"));
@@ -150,10 +151,10 @@ export async function renderPublic(root, token) {
     if (!s.is_open) { mount(root, h("p", { class: "notice" }, "응답 기간이 아니거나 종료된 설문입니다.")); return; }
     mount(root, renderForm(s, async (answers) => {
       try {
-        const response = await fetch(`${endpoint}/responses`, { method: "POST", credentials: "same-origin",
-          headers: { "Content-Type": "application/json", "X-Survey-CSRF": s.csrf_token }, body: JSON.stringify({ answers }) });
-        const result = await response.json();
+        const { response, data: result } = await guestJSON(`${endpoint}/responses`, { method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-Survey-CSRF": s.csrf_token }, body: JSON.stringify({ answers }) }, true);
         if (!response.ok) { toast(result.message || "제출하지 못했습니다. 다시 시도해 주세요.", "error"); return; }
+        if (result?.ok !== true) { toast("접수 여부를 확인하지 못했습니다. 설문을 다시 열어 확인해 주세요.", "error"); return; }
         mount(root, h("div", { class: "notice success" }, "응답이 제출되었습니다. 감사합니다. 창을 닫으셔도 됩니다."));
       } catch { toast("인터넷 연결을 확인해 주세요. 제출 결과는 설문을 다시 열어 확인할 수 있습니다.", "error"); }
     }));

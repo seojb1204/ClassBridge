@@ -45,13 +45,18 @@ def test_note_requires_the_same_booking_and_text_or_a_fresh_read(server, browser
         assert request(staff, "GET", path)["note"] == "" and len(writes) == n
         page.locator(".toast-error").click()
 
-    def missing_reply(route):
-        assert route.fetch().status == 200
-        route.fulfill(status=204)
-
-    page.route("**" + path, missing_reply, times=1)
-    save.click()
+    # Deliberately leave the reply pending after a real commit. The client
+    # must release its editor and confirm the fresh note without a second PUT.
+    page.clock.install()
+    pending = []
+    page.route("**" + path, lambda route: pending.append(route), times=1)
+    with page.expect_request(base + path):
+        save.click()
+    assert pending[0].fetch().status == 200
+    expect(save).to_be_disabled()
+    page.clock.fast_forward(20_100)
     staff.toast("상담 기록을 저장했습니다.")
+    expect(save).to_be_enabled()
     expect(note).to_have_value(draft)
     assert request(staff, "GET", path)["note"] == draft and len(writes) == 4
     note.fill("다음 학기 중간 점검 완료")
@@ -59,6 +64,21 @@ def test_note_requires_the_same_booking_and_text_or_a_fresh_read(server, browser
     staff.toast("상담 기록을 저장했습니다.")
     assert request(staff, "GET", path)["note"] == "다음 학기 중간 점검 완료"
     staff.close()
+
+
+def test_session_load_timeout_can_be_retried_without_a_second_login(server, browser):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, "stall@test.ac.kr", MOBILE, service_workers="block")
+    page = s.page
+    page.clock.install()
+    page.route("**/api/me", lambda route: None, times=1)
+    with page.expect_request(base + "/api/me"):
+        page.reload(wait_until="commit")
+    page.clock.fast_forward(20_100)
+    expect(page.get_by_role("alert")).to_contain_text("응답이 늦어")
+    page.get_by_role("button", name="다시 시도").click()
+    expect(page.get_by_role("link", name="내 예약")).to_be_visible()
+    s.close()
 
 
 @pytest.mark.parametrize("malformed", ["html", "empty", "object"])
@@ -129,7 +149,7 @@ def test_booking_is_only_confirmed_with_an_acknowledgement_or_a_fresh_read(serve
     # A 200 HTML response from an intermediary is not a cancellation either.
     page.route(f"**/api/bookings/{rows[0]['id']}/cancel", portal, times=1)
     card.get_by_role("button", name="예약 취소").click()
-    page.get_by_role("button", name="취소하기", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
     expect(page.locator(".toast-error").last).to_contain_text("예약이 남아 있습니다")
     expect(page.locator(".toast")).to_have_count(1)
     expect(page.locator(".toast")).to_contain_text("취소가 확인되지 않았습니다")
@@ -145,7 +165,7 @@ def test_booking_is_only_confirmed_with_an_acknowledgement_or_a_fresh_read(serve
 
     page.route(f"**/api/bookings/{rows[0]['id']}/cancel", cancelled_after_commit, times=1)
     card.get_by_role("button", name="예약 취소").click()
-    page.get_by_role("button", name="취소하기", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
     expect(page.locator(".card.booking.cancelled")).to_be_visible()
     expect(page.locator(".toast-info")).to_contain_text("예약 내역에서 취소를 확인했습니다")
     assert request(student, "GET", "/api/bookings/mine")[0]["status"] == "cancelled"
@@ -170,7 +190,7 @@ def test_old_refresh_cannot_restore_an_already_cancelled_booking(server, browser
     with page.expect_request(path):
         page.evaluate("dispatchEvent(new Event('online'))")
     page.get_by_role("button", name="예약 취소", exact=True).click()
-    page.get_by_role("button", name="취소하기", exact=True).click()
+    page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
     expect(page.locator(".booking.cancelled")).to_be_visible()
     with page.expect_response(path) as stale:
         pending[0].fulfill(json=before)

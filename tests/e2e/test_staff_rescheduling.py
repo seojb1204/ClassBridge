@@ -5,7 +5,7 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.conftest import future_day
-from tests.e2e.quality_helpers import capture, request
+from tests.e2e.quality_helpers import capture, go_to_day, request
 from tests.e2e.test_e2e import MOBILE, PC, Session, browser, local_web_server  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
@@ -120,6 +120,14 @@ def test_a_new_move_arriving_before_or_during_review_stays_consistent(server, br
 
     move(1)
     page = student.page
+    page.reload()
+    review = page.get_by_role("button", name="예약 알림 확인", exact=True)
+    expect(review).to_be_in_viewport(ratio=1)
+    capture(student, "student-change-alert")
+    review.click()
+    expect(page.get_by_role("dialog")).to_contain_text("시간 변경 1")
+    page.get_by_role("button", name="나중에 확인").click()
+    expect(review).to_be_visible()
     student.go("/my-bookings")
     expect(page.locator(".booking.booked")).to_contain_text("중간 장소")
     move(2)
@@ -140,6 +148,57 @@ def test_a_new_move_arriving_before_or_during_review_stays_consistent(server, br
     assert not request(student, "GET", "/api/bookings/mine")[0]["unread_update"]
     student.close()
     admin.close()
+
+
+def test_group_cancellation_and_alerts_on_first_screen(server, browser):  # noqa: F811
+    base, _ = server
+    prof = Session(browser, base, "prof@test.ac.kr", SMALL)
+    first = Session(browser, base, "first@test.ac.kr", SMALL)
+    second = Session(browser, base, "second@test.ac.kr", PC)
+    day = future_day(8)
+    slot, = request(prof, "POST", "/api/slots", {
+        "start_date": str(day), "start_time": "13:00", "end_time": "13:30",
+        "kind": "group", "capacity": 2, "duration_minutes": 30, "location": "세미나실",
+    })["slot_ids"]
+    for member in (first, second):
+        request(member, "POST", "/api/bookings", {"slot_id": slot})
+    p = prof.page
+    go_to_day(prof, day)
+
+    def open_cancellation():
+        p.locator(f'.slot[data-slot-id="{slot}"]').click()
+        p.get_by_role("button", name="시간·장소 설정").click()
+        p.get_by_role("button", name="이 시간 취소").click()
+
+    open_cancellation()
+    dialog = p.get_by_role("dialog", name="상담 시간 취소")
+    expect(dialog).to_contain_text("학생 2명의 예약이 모두 취소")
+    expect(dialog).to_contain_text("세미나실")
+    dialog.get_by_role("button", name="상담 시간 유지").click()
+    for member in (first, second):
+        assert request(member, "GET", "/api/bookings/mine")[0]["status"] == "booked"
+    open_cancellation()
+    dialog.get_by_label("취소 사유").fill("세미나실 점검으로 다음 주 다시 신청해 주세요.")
+    confirm = dialog.get_by_role("button", name="상담 시간 취소")
+    expect(confirm).to_be_in_viewport(ratio=1)
+    capture(prof, "cancel-group")
+    confirm.click()
+    prof.toast("예약 2건 취소")
+    for member in (first, second):
+        page = member.page
+        page.reload()
+        alert = page.locator(".booking-alert")
+        expect(alert).to_contain_text("취소된 예약")
+        expect(alert).to_be_in_viewport(ratio=1)
+        capture(member, "student-cancel-alert")
+        alert.get_by_role("button", name="예약 알림 확인").click()
+        expect(page.get_by_role("dialog")).to_contain_text("세미나실 점검")
+        page.get_by_role("button", name="확인했어요").click()
+        expect(alert).to_have_count(0)
+        row, = request(member, "GET", "/api/bookings/mine")
+        assert row["status"] == "cancelled" and not row["unread_update"]
+        member.close()
+    prof.close()
 
 
 def test_manual_day_selection_ignores_a_late_response_and_never_moves_implicitly(server, browser):  # noqa: F811

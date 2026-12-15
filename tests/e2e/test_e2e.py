@@ -306,6 +306,10 @@ def test_anonymous_survey_qr_and_direct_response(server, browser):
     assert not any("/api/me" in url for url in requests)
     assert page.get_by_role("link", name="Google 계정으로 로그인").count() == 0
     page.fill("textarea", "사례 설명을 더 듣고 싶어요")
+    page.route("**/api/public-surveys/*/responses", lambda r: r.fulfill(json={}), times=1)
+    page.get_by_role("button", name="제출", exact=True).click()
+    page.get_by_role("alert").filter(has_text="접수 여부를 확인하지 못했습니다").click()
+    assert page.locator("textarea").input_value() == "사례 설명을 더 듣고 싶어요"
     page.get_by_role("button", name="제출", exact=True).click()
     page.locator(".notice.success").wait_for()
     page.reload()
@@ -610,7 +614,7 @@ def test_student_booking_flow_pc(server, browser):
     assert "20260001" in prof.page.locator("tr:has-text('김테스트')").inner_text()
     prof.close()
     st.page.click("text=예약 취소")
-    st.page.click(".modal button:text-is('취소하기')")
+    st.page.click(".modal button:text-is('예약 취소')")
     st.toast("예약을 취소")
     st.page.wait_for_selector(".card.booking.cancelled")
     st.shot("pc_04_student_cancelled")
@@ -1234,7 +1238,7 @@ def test_simple_weekly_schedule_preview_summary_and_delete(server, browser):
     assert not prof.page.locator('.calendar-support').is_visible()
     prof.page.locator('.week-grid .slot.open').first.click()
     prof.page.get_by_role('button', name='이 시간 취소', exact=True).click()
-    prof.page.get_by_role('button', name='취소하기', exact=True).click()
+    prof.page.get_by_role('button', name='상담 시간 취소', exact=True).click()
     prof.toast('취소했습니다')
     assert prof.page.get_by_label('취소된 상담 시간 보기', exact=True).count() == 0
     assert prof.page.locator('.card.slot.cancelled').count() == 0

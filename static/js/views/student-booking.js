@@ -5,6 +5,7 @@ import { availableDaysPanel, loadAvailableDays } from "../components/available-d
 import { calendarGet as get, clearCalendarCache, saveBooking } from "../api.js";
 import { announcementPanel, loadAnnouncement } from "../components/announcement.js";
 import { bookingDeadline } from "../components/booking-deadline.js";
+import { updateButton } from "../components/booking-updates.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, weekNav } from "../components/week-calendar.js";
 import { fmtDateTime, fmtAppointment, kstParts, mondayOf, todayKst } from "../time.js";
 import { errorToast, field, h, modal, mount, select, toast } from "../ui.js";
@@ -74,6 +75,11 @@ async function draw(root, revealDay = false, background = false) {
   if (background && document.querySelector('#modal-root [role="dialog"]')) return;
   const [slots, mine, policy, announcement, availableDays, lectures] = data;
   const active = mine.find((b) => b.status === "booked");
+  const unread = mine.filter(b => b.unread_update && b.latest_update_id);
+  const review = booking => updateButton(root, booking, () => {
+    clearCalendarCache();
+    return draw(root);
+  }, "예약 알림 확인");
   if (active) pendingDraft.delete(root);
   // Calendar first: the page refreshes itself (30s, focus, tab return), so no
   // manual refresh row; the booking guide moves below the calendar.
@@ -88,11 +94,19 @@ async function draw(root, revealDay = false, background = false) {
     pendingDraft.has(root) ? h("div", { class: "notice booking-draft", role: "status", tabindex: -1 },
       h("span", {}, "다른 시간을 선택하면 입력한 내용을 이어서 쓸 수 있습니다."),
       h("button", { class: "btn small", onclick: () => { pendingDraft.delete(root); draw(root); } }, "입력 지우기")) : null,
+    unread.length > 1 ? h("div", { class: "notice booking-alert", role: "status" },
+      h("strong", {}, `확인할 예약 알림 ${unread.length}건`),
+      h("a", { class: "btn", href: "#/my-bookings" }, "내 예약에서 확인")) :
+    unread.length === 1 && unread[0] !== active ? h("div", { class: "notice booking-alert", role: "status" },
+      h("strong", {}, unread[0].status === "cancelled" ? "취소된 예약 · " : "지난 예약 · ",
+        fmtAppointment(unread[0].slot.start_at, unread[0].slot.end_at)), review(unread[0])) : null,
     announcementPanel(announcement, root.querySelector(".announcement-panel")),
     active ? h("div", { class: "notice booking-active", role: "status", tabindex: -1 },
       h("div", { class: "booking-confirmed" }, h("strong", {}, "예약 확정 · ", fmtAppointment(active.slot.start_at, active.slot.end_at)),
         h("a", { href: "#/my-bookings" }, "예약 내역")),
       bookingDeadline(active),
+      active.unread_update && unread.length === 1 ? h("div", { class: "booking-alert" },
+        h("strong", {}, "새 알림이 있습니다"), review(active)) : null,
       !closed && availableDays?.length ? h("span", {}, "다른 시간을 선택하면 취소 없이 변경할 수 있습니다.") : null) : null,
     compactList || closed ? null : dates,
     compactList ? null : calendarLegend(true),
@@ -161,7 +175,7 @@ async function openSlot(root, s, active, policy) {
       s.note ? h("p", { class: "pre student-instructions" }, s.note) : null,
       bookingDeadline(active),
       closed ? null : h("p", {}, "이 예약을 취소하시겠습니까?")), [
-      { label: "돌아가기", value: null },
+      { label: closed ? "닫기" : "예약 유지", value: null },
       ...(closed ? [] : [{ label: "예약 취소", danger: true, handler: async () => {
         try {
           await saveBooking({ expected_slot_id: s.id }, active.id, "cancel");

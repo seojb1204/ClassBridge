@@ -13,7 +13,8 @@ import { del, calendarGet as get, clearCalendarCache, patch, post } from "../api
 import { watchRefresh } from "../live-refresh.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, staffCalendarSlots, weekNav } from "../components/week-calendar.js";
 import { addDays, fmtDate, fmtDateTime, isoToKstInput, kstInputToIso, kstParts, mondayOf, nextWeekday, todayKst } from "../time.js";
-import { busy, confirmAction, errorToast, field, h, modal, mount, promptText, select, toast } from "../ui.js";
+import { busy, confirmAction, errorToast, field, h, modal, mount, select, toast } from "../ui.js";
+import { confirmCancellation } from "../components/booking-cancellation.js";
 
 let weekStart = null;
 let selectedDay = null;
@@ -400,11 +401,8 @@ async function editSlot(root, s, bookings) {
     window.confirm("저장하지 않은 상담 시간 수정 내용을 버릴까요?") });
   if (r === "register") return bookAtSlot(s);
   if (r === "cancel") {
-    let reason = "";
-    if (booked > 0) {
-      reason = await promptText("상담 시간 취소", `예약된 학생 ${booked}명의 예약도 함께 취소됩니다. 사유를 입력하세요.`, { required: true });
-      if (reason === null) return;
-    } else if (!(await confirmAction("상담 시간 취소", "이 상담 시간을 취소할까요?", "취소하기", true))) return;
+    const reason = await confirmCancellation(s, { bookedCount: booked });
+    if (reason === null) return;
     try {
       const ids = bookings.filter(b => b.slot.id === s.id && b.status === "booked").map(b => b.id);
       if (ids.length !== booked) {

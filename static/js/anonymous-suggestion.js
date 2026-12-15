@@ -1,21 +1,21 @@
 import { busy, errorToast, field, h, mount, select, toast } from "./ui.js";
 import { CATS } from "./suggestion-categories.js";
 import { announceLogout } from "./session.js";
+import { guestJSON } from "./api.js";
 
 async function writerConfig() {
-  const response = await fetch("/api/auth/config", { credentials: "omit", cache: "no-store",
+  const { response, data } = await guestJSON("/api/auth/config", { credentials: "omit", cache: "no-store",
     referrerPolicy: "no-referrer", headers: { "X-Anonymous-Check": "1" } });
   if (!response.ok) throw new Error("건의함을 열지 못했습니다.");
-  return response.json();
+  return data;
 }
 
 // A logged-in student may publish to the board (account-required, per-account rate
 // limit). Guests can only send private suggestions; the server enforces this too.
 async function signedInStudent() {
   try {
-    const response = await fetch("/api/me", { credentials: "same-origin", cache: "no-store" });
+    const { response, data: me } = await guestJSON("/api/me", { credentials: "same-origin", cache: "no-store" });
     if (!response.ok) return null;
-    const me = await response.json();
     return (me.permissions || []).includes("suggestion:submit") ? me : null;
   } catch { return null; }
 }
@@ -64,9 +64,9 @@ async function submitForm(root, revision, config) {
   recheck.onclick = busy(recheck, () => checkAgain().catch(errorToast));
   signOut.onclick = busy(signOut, async () => {
     try {
-      const response = await fetch("/auth/logout", { method: "POST", credentials: "same-origin",
-        headers: { "X-CSRF-Token": me.csrf_token } });
-      if (!response.ok) throw new Error("로그인 상태를 다시 확인하거나 새 비공개 창에서 열어 주세요.");
+      const { response, data } = await guestJSON("/auth/logout", { method: "POST", credentials: "same-origin",
+        headers: { "X-CSRF-Token": me.csrf_token } }, true);
+      if (!response.ok || data?.ok !== true) throw new Error("로그인 상태를 다시 확인하거나 새 비공개 창에서 열어 주세요.");
       announceLogout();
       if (revision !== viewRevision) return;
       await checkAgain();
@@ -93,28 +93,30 @@ async function submitForm(root, revision, config) {
         ready = check.private_suggestions_ready === true;
         if (!ready) { updateScope(); blocked.focus(); return; }
       }
-      const response = isPublic
-        ? await fetch("/api/suggestions", {
+      const { response, data: r } = isPublic
+        ? await guestJSON("/api/suggestions", {
           method: "POST", credentials: "same-origin", referrerPolicy: "no-referrer",
           headers: { "Content-Type": "application/json", "X-CSRF-Token": me.csrf_token },
           body: JSON.stringify({ category: cat.value, content: content.value, is_public: true }),
-        })
-        : await fetch("/api/suggestions/anonymous", {
+        }, true)
+        : await guestJSON("/api/suggestions/anonymous", {
           method: "POST", credentials: "omit", referrerPolicy: "no-referrer",
           headers: { "Content-Type": "application/json", "X-Anonymous-Submit": "1" },
           body: JSON.stringify({ category: cat.value, content: content.value, is_public: false }),
-        });
-      const r = await response.json();
+        }, true);
       if (revision !== viewRevision || !form.isConnected) return;
       if (!response.ok) throw new Error(r.message || "건의를 제출하지 못했습니다.");
-      toast(r.message, "success");
+      if (r?.ok !== true || !/^[A-Za-z0-9_-]{43}$/.test(r.receipt_token || "")) {
+        throw new Error("확인 링크를 받지 못했습니다. 입력은 유지됩니다. 중복으로 제출하지 않도록 주의하세요.");
+      }
+      toast(r.message || "건의가 접수되었습니다.", "success");
       showReceipt(root, r.receipt_token);
       content.value = "";
       counter.textContent = "0 / 2000";
       if (visibility) visibility.value = "private";
     } catch (err) {
-      if (revision === viewRevision) errorToast(err instanceof TypeError || err instanceof SyntaxError
-        ? "접수 여부를 확인하지 못했습니다. 입력은 유지됩니다. 연결을 확인해 주세요." : err);
+      if (revision === viewRevision) errorToast(err instanceof TypeError || err instanceof SyntaxError || err.code === "timeout"
+        ? "접수 여부를 확인하지 못했습니다. 입력은 유지됩니다. 중복으로 제출하지 않도록 주의하세요." : err);
     } finally {
       fields.inert = false;
       if (visibility) visibility.disabled = false;
@@ -175,9 +177,8 @@ function showReceipt(root, token) {
 async function readReceipt(root, hash, revision) {
   const token = hash.slice("#receipt=".length);
   if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error("확인 링크가 올바르지 않습니다. 복사한 주소 전체를 확인해 주세요.");
-  const response = await fetch("/api/suggestions/receipt", { method: "POST", credentials: "omit", cache: "no-store",
+  const { response, data } = await guestJSON("/api/suggestions/receipt", { method: "POST", credentials: "omit", cache: "no-store",
     referrerPolicy: "no-referrer", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) });
-  const data = await response.json();
   if (revision !== viewRevision || hash !== location.hash) return;
   if (!response.ok) throw new Error(data.message || "확인 링크가 올바르지 않습니다.");
   const status = data.replies.length ? "답변 완료" : ({new: "접수", reviewed: "검토 중", archived: "처리 완료"})[data.status];
