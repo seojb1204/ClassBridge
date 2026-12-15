@@ -74,8 +74,8 @@ def read(token: str, request: Request, db: Session = Depends(get_db)):
 def submit(token: str, body: SubmitIn, request: Request, db: Session = Depends(get_db)):
     s = _survey(db, token)
     guest = _guest(request)
-    if not guest or not hmac.compare_digest(request.headers.get("X-Survey-CSRF", ""),
-                                            _digest(request, "csrf", guest, token)):
+    sent = request.headers.get("X-Survey-CSRF", "")
+    if not guest or not sent.isascii() or not hmac.compare_digest(sent, _digest(request, "csrf", guest, token)):
         raise Forbidden("설문을 다시 열어 주세요. 쿠키 허용이 필요합니다", code="csrf")
     browser_hash = _digest(request, "participation", guest, token)
     request.app.state.public_survey_limiter.hit(browser_hash)

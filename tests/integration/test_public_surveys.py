@@ -33,6 +33,9 @@ def test_anonymous_submit_dedup_and_no_account_link(app, clients):
                str(s["questions"][2]["id"]): "서울"}
     before = len(p.get("/api/students").json())
     assert guest.post(path + "/responses", json={"answers": answers}).status_code == 403
+    malformed = guest.post(path + "/responses", headers={b"X-Survey-CSRF": "잘못된 값".encode()},
+                           json={"answers": answers})
+    assert malformed.status_code == 403 and malformed.json()["error"] == "csrf"
     assert guest.post(path + "/responses", headers=headers, json={"answers": {}}).status_code == 400
     assert guest.get(path).json()["participated"] is False
     assert guest.post(path + "/responses", headers=headers, json={"answers": answers}).status_code == 201
