@@ -10,11 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal, require, require_login
-from app.core.errors import NotFound
+from app.core.errors import BadRequest, NotFound
 from app.core.permissions import P
 from app.db import get_db
 from app.models.lecture import Lecture
 from app.repositories import audit
+from app.services.booking_service import kst_range
+from app.services.calendar_policy import exclude_dates
 from app.services.lecture_policy import ensure_lecture_allowed, lock_calendar
 
 router = APIRouter(prefix="/api/lectures", tags=["lectures"])
@@ -28,6 +30,7 @@ class LectureInput(BaseModel):
     start_time: time
     end_time: time
     weeks: int = Field(default=1, ge=1, le=26)
+    excluded_dates: list[date] = Field(default_factory=list, max_length=26)
 
     @field_validator("title", "location")
     @classmethod
@@ -63,10 +66,10 @@ def listing(
     p: Principal = Depends(require(P.SLOT_MANAGE)),
     db: Session = Depends(get_db),
 ):
-    a = datetime.combine(start, time(), KST)
+    a, end = kst_range(start, days)
     rows = db.scalars(
         select(Lecture)
-        .where(Lecture.start_at < a + timedelta(days=days), Lecture.end_at > a, Lecture.status == "active")
+        .where(Lecture.start_at < end, Lecture.end_at > a, Lecture.status == "active")
         .order_by(Lecture.start_at, Lecture.id)
     )
     return [output(r) for r in rows]
@@ -80,9 +83,9 @@ def student_calendar(
     db: Session = Depends(get_db),
 ):
     """Authenticated read-only timetable; no series or author metadata."""
-    a = datetime.combine(start, time(), KST)
+    a, end = kst_range(start, days)
     rows = db.scalars(select(Lecture).where(
-        Lecture.start_at < a + timedelta(days=days), Lecture.end_at > a,
+        Lecture.start_at < end, Lecture.end_at > a,
         Lecture.status == "active").order_by(Lecture.start_at, Lecture.id))
     return [{**{k: getattr(row, k) for k in ("id", "title", "location", "start_at", "end_at")},
              "event_type": "lecture", "bookable": False} for row in rows]
@@ -90,11 +93,11 @@ def student_calendar(
 
 @router.post("", status_code=201)
 def create(body: LectureInput, p: Principal = Depends(require(P.SLOT_MANAGE)), db: Session = Depends(get_db)):
+    days = exclude_dates([body.date + timedelta(weeks=i) for i in range(body.weeks)], body.excluded_dates)
     lock_calendar(db)
     series = str(uuid4())
     rows = []
-    for week in range(body.weeks):
-        day = body.date + timedelta(weeks=week)
+    for day in days:
         ensure_lecture_allowed(db, datetime.combine(day, body.start_time, KST), datetime.combine(day, body.end_time, KST))
         row = Lecture(
             title=body.title,
@@ -106,7 +109,8 @@ def create(body: LectureInput, p: Principal = Depends(require(P.SLOT_MANAGE)), d
         )
         db.add(row)
         rows.append(row)
-    audit.add(db, p.id, "lecture.create", "lecture_series", series, {"count": len(rows)})
+    audit.add(db, p.id, "lecture.create", "lecture_series", series, {
+        "count": len(rows), "excluded_dates": sorted({str(day) for day in body.excluded_dates})})
     db.commit()
     return [output(row) for row in rows]
 
@@ -119,9 +123,7 @@ def update(
     row = db.get(Lecture, identifier)
     if not row or row.status != "active":
         raise NotFound("강의를 찾을 수 없습니다")
-    if body.weeks != 1:
-        from app.core.errors import BadRequest
-
+    if body.weeks != 1 or body.excluded_dates:
         raise BadRequest("이번 강의만 수정할 수 있습니다")
     ensure_lecture_allowed(
         db, datetime.combine(body.date, body.start_time, KST), datetime.combine(body.date, body.end_time, KST), identifier

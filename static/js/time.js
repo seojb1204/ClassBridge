@@ -29,6 +29,11 @@ export function mondayOf(isoDate) {
   return addDays(isoDate, wd === 0 ? -6 : 1 - wd);
 }
 
+export function nextWeekday(isoDate) {
+  const weekday = new Date(`${isoDate}T12:00:00+09:00`).getUTCDay();
+  return weekday === 6 ? addDays(isoDate, 2) : weekday === 0 ? addDays(isoDate, 1) : isoDate;
+}
+
 export function kstInputToIso(localValue) {
   // <input type=datetime-local> 값(한국 시간)을 UTC ISO로
   return localValue ? new Date(`${localValue}:00+09:00`).toISOString() : null;

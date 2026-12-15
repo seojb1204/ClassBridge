@@ -36,6 +36,7 @@ class SlotCreateIn(BaseModel):
     break_minutes: int | None = Field(default=None, ge=0, le=120)
     repeat_weeks: int = Field(default=1, ge=1, le=26)
     weekdays: list[int] | None = None
+    excluded_dates: list[date] = Field(default_factory=list, max_length=130)
     location: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=500)
 

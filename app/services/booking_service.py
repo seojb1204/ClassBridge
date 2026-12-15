@@ -28,7 +28,7 @@ from app.services import booking_policy as policy_mod
 from app.services import booking_revisions as revisions
 from app.services import student_updates
 from app.services.booking_policy import Policy
-from app.services.calendar_policy import ensure_weekday, touches_weekend
+from app.services.calendar_policy import ensure_weekday, exclude_dates, touches_weekend
 from app.services.lecture_policy import lecture_overlap, lock_calendar
 from app.services.notifications import enqueue
 from app.services.settings_service import get_settings
@@ -171,6 +171,7 @@ class SlotSpec:
     location: str = ""
     note: str = ""
     expected_plan_revision: str | None = None
+    excluded_dates: list[date] | None = None
 
 
 def _validate_kind_capacity(kind: str, capacity: int) -> None:
@@ -187,6 +188,7 @@ def _planned_blocks(db: Session, spec: SlotSpec, now: datetime) -> list[tuple[da
     _validate_kind_capacity(spec.kind, spec.capacity)
     brk = spec.break_minutes if spec.break_minutes is not None else get_settings(db)["default_break_minutes"]
     days = policy_mod.expand_days(spec.start_date, spec.weekdays, spec.repeat_weeks)
+    days = exclude_dates(days, spec.excluded_dates)
     blocks = policy_mod.generate_blocks(days, spec.start_time, spec.end_time,
                                         spec.duration_minutes, brk)
     for st, en in blocks:
@@ -205,6 +207,7 @@ def preview_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None
     protected = [s.id for s in conflicts if s.booked_count > 0]
     return {
         "plan_revision": revisions.plan_revision(blocks, conflicts),
+        "excluded_dates": sorted(set(spec.excluded_dates or [])),
         "created": len(blocks),
         "replaced": len(conflicts),
         "overlap_ids": [s.id for s in conflicts],
@@ -259,7 +262,8 @@ def replace_unbooked_slots(db: Session, actor: User, spec: SlotSpec,
             created.append(obj)
         db.flush()
         audit_repo.add(db, actor.id, "slot.replace_unbooked", "slot_series", series or created[0].id,
-                       {"created": len(created), "replaced_ids": expected})
+                       {"created": len(created), "replaced_ids": expected,
+                        "excluded_dates": sorted({str(day) for day in spec.excluded_dates or []})})
         return {"created": len(created), "replaced": len(rows),
                 "slot_ids": [s.id for s in created], "skipped_blackout_days": []}
 
@@ -286,7 +290,8 @@ def create_slots(db: Session, actor: User, spec: SlotSpec, now: datetime | None 
             created.append(s)
         db.flush()
         audit_repo.add(db, actor.id, "slot.create", "slot_series", series or created[0].id,
-                       {"count": len(created), "kind": spec.kind, "capacity": spec.capacity})
+                       {"count": len(created), "kind": spec.kind, "capacity": spec.capacity,
+                        "excluded_dates": sorted({str(day) for day in spec.excluded_dates or []})})
         return {"created": len(created), "skipped_blackout_days": [],
                 "slot_ids": [s.id for s in created]}
 
@@ -630,6 +635,8 @@ def set_note(db: Session, actor: User, booking_id: int, note: str, *,
 
 
 def kst_range(start_date: date, days: int) -> tuple[datetime, datetime]:
+    if start_date <= date.min or (date.max - start_date).days < days:
+        raise BadRequest("조회할 날짜 범위를 확인하세요.")
     start = datetime.combine(start_date, time(0, 0), tzinfo=KST)
     return start, start + timedelta(days=days)
 

@@ -35,6 +35,8 @@ def generate_blocks(days: list[date], start: time, end: time, duration_min: int,
         raise BadRequest("상담 1회 시간은 5~240분이어야 합니다")
     if break_min < 0 or break_min > 120:
         raise BadRequest("휴식 시간은 0~120분이어야 합니다")
+    if start.tzinfo is not None or end.tzinfo is not None:
+        raise BadRequest("한국 시간으로 시작·종료 시각을 입력하세요.")
     if end <= start:
         raise BadRequest("종료 시각은 시작 시각보다 늦어야 합니다")
     blocks: list[tuple[datetime, datetime]] = []
@@ -57,6 +59,8 @@ def expand_days(start_date: date, weekdays: list[int] | None, repeat_weeks: int)
     """start_date부터 repeat_weeks주 동안 지정 요일(0=월)을 펼친다. weekdays 없으면 start_date 요일만."""
     if repeat_weeks < 1 or repeat_weeks > 26:
         raise BadRequest("반복 주 수는 1~26이어야 합니다")
+    if start_date <= date.min or (date.max - start_date).days < repeat_weeks * 7:
+        raise BadRequest("날짜 범위를 확인하세요.")
     wds = set(weekdays) if weekdays else {start_date.weekday()}
     if any(w < 0 or w > 6 for w in wds):
         raise BadRequest("요일 값이 올바르지 않습니다")

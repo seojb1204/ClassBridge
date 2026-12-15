@@ -1,5 +1,5 @@
 import { get, post, clearCalendarCache } from "../api.js";
-import { todayKst, kstInputToIso } from "../time.js";
+import { todayKst, kstInputToIso, nextWeekday } from "../time.js";
 import { busy, errorToast, field, h, select, toast } from "../ui.js";
 
 // Account linkage is optional; an unlinked reservation always requires a name.
@@ -8,7 +8,7 @@ export function staffBookingForm(onSaved = () => {}, seed = null) {
   const who = select([["", "연결하지 않음"]], "");
   who.setAttribute("aria-label", "학생 계정 연결 (선택)");
   const hint = h("p", {class: "hint"}, "계정 미연결 예약은 학생의 내 예약에 표시되지 않아요.");
-  const date = h("input", {type: "date", required: true, value: seed?.date || todayKst()});
+  const date = h("input", {type: "date", required: true, value: seed?.date || nextWeekday(todayKst())});
   const start = h("input", {type: "time", required: true, value: seed?.start || "14:00"});
   const end = h("input", {type: "time", required: true, value: seed?.end || "14:30"});
   const place = h("input", {type: "text", maxlength: 200, value: "", placeholder: "예: 상담실"});

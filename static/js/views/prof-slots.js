@@ -4,13 +4,14 @@ import { staffBookingForm } from "../components/book-for-student.js";
 import { prefetchWeeks } from "../calendar-prefetch.js";
 import { loadLectures, lectureEditor, lectureCreateForm } from "../components/lecture-editor.js";
 import { schedulePreview } from "../components/schedule-preview.js";
+import { repeatDates } from "../components/repeat-dates.js";
 import { availableDaysPanel, loadAvailableDays } from "../components/available-days.js";
 import { parseDate, parseSchedule, parseTime, timeLabel } from "../schedule-input.js";
 // 교수자·관리자: 등록된 상담 시간으로 예약 가능 여부 관리
 import { del, calendarGet as get, clearCalendarCache, patch, post } from "../api.js";
 import { watchRefresh } from "../live-refresh.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, weekNav } from "../components/week-calendar.js";
-import { addDays, fmtDateTime, isoToKstInput, kstInputToIso, kstParts, mondayOf, todayKst } from "../time.js";
+import { addDays, fmtDate, fmtDateTime, isoToKstInput, kstInputToIso, kstParts, mondayOf, nextWeekday, todayKst } from "../time.js";
 import { busy, confirmAction, errorToast, field, h, modal, mount, promptText, select, toast } from "../ui.js";
 
 let weekStart = null;
@@ -35,9 +36,9 @@ export async function renderRegistration(root) {
   registrationSeed = null;
   weekStart ||= mondayOf(todayKst());
   selectedDay ||= todayKst();
-  await draw(root, false, true);
+  const [, policy] = await Promise.all([draw(root, false, true), get("/api/booking-policy").catch(() => null)]);
   if (!root.isConnected || location.hash !== "#/slots/new") return;
-  const consultation = createForm(root, seed);
+  const consultation = createForm(root, seed, policy?.default_break_minutes);
   const saved = (day) => {
     weekStart = mondayOf(day); selectedDay = day; revealCreated = true; showForm = false;
     location.hash = "#/slots";
@@ -159,16 +160,16 @@ function refreshButton(root) {
   return h("button", { class: "btn small", onclick: () => { clearCalendarCache(); draw(root).catch(errorToast); } }, "예약 현황 새로고침");
 }
 
-function createForm(root, seed = null) {
-  const date = h("input", { type: "date", "aria-label": "날짜(시작일)", required: true, value: seed?.date || addDays(todayKst(), 1) });
+function createForm(root, seed, defaultBreak) {
+  const date = h("input", { type: "date", "aria-label": "날짜(시작일)", required: true, value: seed?.date || nextWeekday(addDays(todayKst(), 1)) });
   // Keep the platform calendar and keyboard support; tapping anywhere opens it where supported.
   date.addEventListener("click", () => {
     try { date.showPicker?.(); } catch { /* Native date input remains usable when unavailable. */ }
   });
   const start = h("input", { type: "text", placeholder: "예: 10 00", required: true, value: seed?.start || "10:00" });
   const end = h("input", { type: "text", placeholder: "예: 3시", required: true, value: seed?.end || "12:00" });
-  const dur = h("input", { type: "number", min: 5, max: 240, value: seed?.duration || 30 });
-  const brk = h("input", { type: "number", min: 0, max: 120, value: 0 });
+  const dur = h("input", { type: "number", min: 5, max: 240, required: true, value: seed?.duration || 30 });
+  const brk = h("input", { type: "number", min: 0, max: 120, placeholder: "기본값", value: defaultBreak });
   const kind = select([["individual", "개인 상담"], ["group", "단체 상담"]], "individual");
   kind.setAttribute("aria-label", "유형");
   const cap = h("input", { type: "number", min: 1, max: 100, value: 1, disabled: true });
@@ -177,12 +178,15 @@ function createForm(root, seed = null) {
     cap.value = kind.value === "individual" ? 1 : Math.max(2, +cap.value);
   });
   const weeks = h("input", { type: "number", min: 1, max: 26, value: 1 });
-  const repeat = select([["once", "이번 날짜만"], ["weekly", "같은 일정으로 매주 등록"]], "once");
+  const repeat = select([["once", "이번 날짜만"], ["weekly", "매주 반복"]], "once");
   repeat.setAttribute("aria-label", "반복 방식");
   weeks.setAttribute("aria-label", "총 몇 주");
   const repeatWeeks = field("총 몇 주", weeks, "이번 날짜 포함 · 같은 요일과 시간 · 최대 26주");
   repeatWeeks.hidden = true;
-  repeat.addEventListener("change", () => { repeatWeeks.hidden = repeat.value !== "weekly"; });
+  weeks.disabled = true;
+  weeks.required = true;
+  repeat.addEventListener("change", () => { repeatWeeks.hidden = weeks.disabled = repeat.value !== "weekly"; });
+  const dates = repeatDates(date, weeks, repeat);
   const sentence = h("input", { type: "text", placeholder: "예: 내일 오후 두시~네시반 30분씩", maxlength: 300 });
   const interpreted = h("p", { class: "notice", role: "status" }, "8~11시는 오전, 12시는 낮, 1~6시는 오후로 해석합니다.");
   const readInputs = () => {
@@ -205,8 +209,9 @@ function createForm(root, seed = null) {
       if (parsed.breakMinutes !== undefined) brk.value = parsed.breakMinutes;
       if (parsed.location !== undefined) loc.value = parsed.location;
       if (parsed.repeatWeeks !== undefined) {
-        repeat.value = "weekly"; weeks.value = parsed.repeatWeeks; repeatWeeks.hidden = false;
+        repeat.value = "weekly"; weeks.value = parsed.repeatWeeks; repeatWeeks.hidden = weeks.disabled = false;
       }
+      dates.refresh();
       interpreted.textContent = `${describe(parsed)} · 아래 설정을 확인하고 미리보기를 눌러 주세요.`;
     } catch (error) { interpreted.textContent = error.message; errorToast(error); }
   } }, "입력 내용 적용");
@@ -216,7 +221,7 @@ function createForm(root, seed = null) {
     h("div", { class: "field wide" }, field("한 문장으로 입력", sentence), applySentence, interpreted),
     field("날짜(시작일)", date, "달력에서 날짜를 선택하세요. 주말에는 등록할 수 없습니다."), field("시작", start), field("종료", end),
     field("1회 시간(분)", dur), field("휴식(분)", brk), field("유형", kind), field("정원", cap),
-    field("반복 방식", repeat), repeatWeeks,
+    field("반복 방식", repeat), repeatWeeks, dates.element,
     field("장소", loc), h("div", { class: "field wide" }, btn));
   form.addEventListener("submit", busy(btn, async (e) => {
     e.preventDefault();
@@ -225,18 +230,30 @@ function createForm(root, seed = null) {
       interpreted.textContent = describe(parsed);
       const spec = {
         start_date: parsed.date, start_time: parsed.start, end_time: parsed.end, duration_minutes: +dur.value,
-        break_minutes: +brk.value, kind: kind.value, capacity: +cap.value, repeat_weeks: repeat.value === "weekly" ? +weeks.value : 1,
-        weekdays: null, location: loc.value,
+        break_minutes: brk.value === "" ? null : +brk.value, kind: kind.value, capacity: +cap.value,
+        repeat_weeks: repeat.value === "weekly" ? +weeks.value : 1,
+        weekdays: null, location: loc.value, excluded_dates: dates.values(),
       };
       const preview = await post("/api/slots/preview", spec);
       const warning = preview.protected_ids.length;
+      const first = kstParts(preview.planned_slots[0].start_at).date;
+      const last = kstParts(preview.planned_slots.at(-1).start_at).date;
+      const period = first === last ? first : `${first} ~ ${last}`;
+      const reserved = preview.conflicting_slots?.filter(s => s.booked_count > 0) || [];
       const confirmed = await modal("상담 시간 등록 미리보기", h("div", { class: "schedule-preview-body" },
-        h("p", {}, describe(parsed)),
-        h("p", {}, `${dur.value}분씩 · 휴식 ${brk.value}분 · 장소 ${loc.value || "미지정"}`),
+        h("strong", {}, period),
+        h("p", {}, `${timeLabel(parsed.start)}~${timeLabel(parsed.end)} · ${dur.value}분씩`),
+        h("p", {}, `휴식 ${brk.value === "" ? "기본값" : brk.value + "분"} · 장소 ${loc.value || "미지정"}`),
         h("p", {}, `생성할 새 상담 ${preview.created}건`),
         h("p", {}, `겹치는 기존 상담 ${preview.replaced}건`),
+        spec.excluded_dates.length ? h("p", { class: "notice" },
+          `등록에서 제외 · ${spec.excluded_dates.map(fmtDate).join(", ")}`) : null,
+        warning ? h("div", { class: "notice" },
+          h("strong", {}, `예약된 상담 ${warning}건이 있어 자동 교체할 수 없습니다.`),
+          ...reserved.slice(0, 3).map(s => h("p", {}, fmtDateTime(s.start_at), ` · ${s.booked_count}명 예약`)),
+          reserved.length > 3 ? h("p", {}, `외 ${reserved.length - 3}건`) : null,
+          spec.repeat_weeks > 1 ? h("p", {}, "돌아가서 겹치는 날짜를 제외하거나 시간을 바꿔 주세요.") : null) : null,
         schedulePreview(preview.planned_slots),
-        warning ? h("p", { class: "warn" }, `예약된 상담 ${warning}건이 있어 자동 교체할 수 없습니다.`) : null,
         preview.replaced && !warning
           ? h("p", {}, "기존 미예약 상담을 취소 상태로 보존한 뒤 새 상담으로 교체합니다.") : null), [
         { label: "돌아가기", value: false },
@@ -249,8 +266,8 @@ function createForm(root, seed = null) {
         ? await post("/api/slots/replace", { ...spec, expected_overlap_ids: preview.overlap_ids })
         : await post("/api/slots", spec);
       toast(`${r.created}개 등록${r.replaced ? ` · 기존 미예약 상담 ${r.replaced}개 교체` : ""}`, "success");
-      weekStart = mondayOf(parsed.date);
-      selectedDay = parsed.date;
+      selectedDay = first;
+      weekStart = mondayOf(selectedDay);
       showForm = false;
       if (location.hash === "#/slots/new") {
         revealCreated = true;

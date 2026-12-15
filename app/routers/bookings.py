@@ -66,7 +66,8 @@ def _out(p: Principal, db: Session, b):
 @router.get("/booking-policy")
 def booking_policy(p: Principal = Depends(require(P.SLOT_VIEW)), db: Session = Depends(get_db)):
     settings = get_settings(db)
-    return {"booking_window_days": settings["booking_window_days"],
+    return {**({"default_break_minutes": settings["default_break_minutes"]} if p.can(P.SLOT_MANAGE) else {}),
+            "booking_window_days": settings["booking_window_days"],
             "booking_deadline_minutes": settings["booking_deadline_minutes"],
             "booking_deadline_hours": settings["booking_deadline_minutes"] / 60,
             "cancel_deadline_minutes": settings["booking_deadline_minutes"],

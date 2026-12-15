@@ -895,6 +895,32 @@ body:has(.registration-sheet) { overflow: hidden; }
 .announcement-edit .btn.primary { min-width: 144px; }
 .announcement-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .save-status { color: var(--mine); font-size: .875rem; }
+.repeat-dates { grid-column: 1 / -1; padding-inline: 12px; margin-bottom: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+.repeat-dates summary { cursor: pointer; min-height: 44px; padding-block: 9px; font-weight: 600; }
+.repeat-dates .hint { margin: 0 0 8px; color: var(--muted); }
+.excluded-date-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 6px; padding-bottom: 10px; }
+.excluded-date-options label { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; font-size: .875rem;
+  padding: 6px; background: var(--panel); border-radius: 4px; border: 1px solid var(--line); }
+.excluded-date-options input { width: 18px; height: 18px; margin: 0; flex: none; }
+.excluded-date-options label:has(:checked) { background: var(--primary-weak); border-color: var(--primary); }
+.modal:has(.schedule-preview) { display: flex; flex-direction: column; overflow: hidden; max-height: calc(100dvh - 32px); }
+.modal:has(.schedule-preview) > .modal-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.modal:has(.schedule-preview) .modal-actions { flex: none; }
+.schedule-preview-body > p { margin: 4px 0; }
+.schedule-preview-body { overflow-wrap: anywhere; word-break: keep-all; }
+.schedule-preview-body > .notice { font-size: .9rem; }
+.schedule-preview-body > .notice p { margin-block: 4px; }
+.schedule-preview > .row { display: flex; justify-content: space-between; align-items: center; gap: 4px; flex-wrap: wrap; }
+.schedule-preview > .row .btn { min-height: 44px; }
+.registration-sheet .field[hidden] { display: none; }
+.registration-sheet .grid-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 721px) {
+  .registration-sheet .grid-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 370px) {
+  .modal:has(.schedule-preview) { padding: 12px; }
+  .schedule-preview > .row .btn { padding-inline: 8px; }
+}
 .refresh-status .btn { margin-top: 8px; }
 @media (max-width: 720px) {
   .backdrop:has(.student-booking-form) { padding: 8px; }
