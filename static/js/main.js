@@ -1,5 +1,6 @@
 import { inboxBell } from "./components/inbox-bell.js";
 import { navIcon } from "./components/nav-icon.js";
+import { checkDraftNavigation } from "./components/unsaved.js";
 import { personalAlerts, pushButton } from "./push.js";
 import { initializePwa, installButton } from "./pwa.js";
 // 앱 시작점: 로그인 확인 → 메뉴 구성 → 라우터 시작
@@ -219,5 +220,6 @@ document.querySelector(".skip-link")?.addEventListener("click", (event) => {
   document.getElementById("view").focus();
 });
 
+window.addEventListener("hashchange", checkDraftNavigation);
 initializePwa();
 start();

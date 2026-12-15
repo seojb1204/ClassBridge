@@ -2,8 +2,9 @@
 import { h } from "../ui.js";
 import { scaleLabels } from "../survey-scale.js";
 import { feature } from "../state.js";
+import { guardDraft } from "../components/unsaved.js";
 
-export function renderForm(survey, onSubmit, { disabled = false } = {}) {
+export function renderForm(survey, onSubmit, { disabled = false, preview = false } = {}) {
   const getters = [];
   const summary = h("div", { class: "error-box", role: "alert", tabindex: -1, hidden: true });
   const form = h("form", { class: "survey-form" }, summary,
@@ -25,12 +26,17 @@ export function renderForm(survey, onSubmit, { disabled = false } = {}) {
       const clear = !q.required && ["single", "scale5"].includes(q.qtype)
         ? h("button", { class: "btn small", type: "button", disabled, onclick: () => {
           controls.forEach(control => { control.checked = false; });
+          form.dispatchEvent(new Event("change"));
         } }, "선택 해제") : null;
       return h("fieldset", { class: "q-card" }, h("legend", { id: legendId }, q.title,
         q.required ? h("span", { class: "req" }, " *") : null), node, error, clear);
     }));
   const btn = h("button", { class: "btn primary", type: "submit", disabled }, "제출");
   form.append(btn);
+  const draft = disabled || preview ? null : guardDraft(form, () => getters.some(([, read]) => {
+    const answer = read();
+    return Array.isArray(answer) ? answer.length > 0 : Boolean(answer);
+  }), "제출하지 않은 답변을 버리고 이동할까요? 취소하면 계속 작성할 수 있습니다.");
   let validationStarted = false;
   function validate() {
     const answers = {};
@@ -66,7 +72,13 @@ export function renderForm(survey, onSubmit, { disabled = false } = {}) {
     const { answers, missing } = validate();
     if (missing.length) { summary.focus(); return; }
     btn.disabled = true;
-    try { await onSubmit(answers); } finally { btn.disabled = disabled; }
+    form.inert = true;
+    try { await onSubmit(answers); }
+    finally {
+      if (!form.isConnected) draft?.release();
+      form.inert = false;
+      btn.disabled = disabled;
+    }
   });
   return form;
 }
