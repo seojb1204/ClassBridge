@@ -85,7 +85,8 @@ class BookingEvent(Base):
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id"), index=True)
     actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(40))
-    detail: Mapped[str] = mapped_column(String(500), default="")
+    # A move includes two 200-character locations, two time ranges, IDs and a 500-character reason.
+    detail: Mapped[str] = mapped_column(String(1200), default="")
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 

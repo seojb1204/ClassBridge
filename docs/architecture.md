@@ -97,7 +97,7 @@ app/
                suggestion_service.py analysis_service.py settings_service.py
   routers/     auth.py admin.py bookings.py surveys.py suggestions.py analysis.py
   infra/       google_oauth.py ai_client.py excel.py
-migrations/    Alembic (versions/0001~0016)
+migrations/    Alembic (versions/0001~0017)
 static/        index.html css/app.css js/...
 tests/         unit/ integration/ postgres/ e2e/
 scripts/       seed_demo.py gen_api_doc.py

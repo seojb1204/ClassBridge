@@ -566,9 +566,9 @@ def reschedule(db: Session, actor: User, booking_id: int, new_slot_id: int, reas
         booking.slot = target  # Keep the response and notification relationship fresh.
         db.flush()
         detail = (f"slot {old_slot_id} [{previous.start_at.isoformat()}~{previous.end_at.isoformat()}] "
-                  f"{previous.kind} {previous.location[:60]} → "
+                  f"{previous.kind} {previous.location} → "
                   f"slot {target.id} [{target.start_at.isoformat()}~{target.end_at.isoformat()}] "
-                  f"{target.kind} {target.location[:60]}")
+                  f"{target.kind} {target.location}")
         if reason.strip():
             detail += f"; {reason.strip()}"
         ev = repo.add_event(db, booking.id, actor.id, "rescheduled", detail)

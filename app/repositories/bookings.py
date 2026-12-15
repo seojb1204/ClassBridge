@@ -136,7 +136,7 @@ def search_bookings(db: Session, start: datetime | None, end: datetime | None,
 
 
 def add_event(db: Session, booking_id: int, actor_id: int, action: str, detail: str = "") -> BookingEvent:
-    event = BookingEvent(booking_id=booking_id, actor_id=actor_id, action=action, detail=detail[:500])
+    event = BookingEvent(booking_id=booking_id, actor_id=actor_id, action=action, detail=detail)
     db.add(event)
     db.flush()
     return event

@@ -1,6 +1,6 @@
 # 데이터베이스
 
-[Alembic 이전 이력](../migrations/versions)은 `0001`부터 `0016`까지다. SQLite와 PostgreSQL에서 모델과 이전 결과를 대조한다. 일부 역방향 이전은 자료가 없는 경우에만 허용된다.
+[Alembic 이전 이력](../migrations/versions)은 `0001`부터 `0017`까지다. SQLite와 PostgreSQL에서 모델과 이전 결과를 대조한다. 일부 역방향 이전은 자료가 없는 경우에만 허용된다.
 
 ```
 users ─┬─< auth_sessions ─< push_subscriptions (로그인 토큰은 해시로 저장, 세션별 기기)
@@ -45,6 +45,7 @@ app_settings (key, JSON value)
 - 과목명·학기명은 설문 분류용 레이블이며 실제 수강 자격 검증을 제공하지 않는다.
 - `0005`부터 `0015`까지 건의·문의·설문 공개 방식, 알림, 결과 미확인, 강의, 학생 변경 내역과 확인 링크, 계정 미연결 예약을 순차적으로 추가했다.
 - [0016](../migrations/versions/0016_suggestion_reply_audience.py)은 `suggestion_replies.audience`를 추가한다. 과거 값은 NULL로 남긴다. 비공개 건의의 확인 링크에는 `receipt`로 지정한 답변만 표시한다. 비공개 글의 메모나 답변이 있는 상태에서는 수신 범위를 잃는 역방향 이전을 차단한다. [이전 자료 처리와 적용 조건](anonymity.md)을 참고한다.
+- [0017](../migrations/versions/0017_booking_event_detail.py)은 `booking_events.detail`을 500자에서 1,200자로 늘린다. 변경 전후 장소·시간과 입력한 사유를 함께 보존하기 위한 변경으로, 사용자 입력 한도는 유지한다. 기존에 잘린 문구는 복구할 수 없다. 500자를 초과하는 기록이 있으면 역방향 이전을 중단한다. SQLite의 테이블 재생성과 PostgreSQL의 테이블 잠금 영향을 통합 환경에서 확인한 뒤 반영한다.
 
 ## 새 마이그레이션 만들기
 
