@@ -20,6 +20,7 @@ import pytest
 
 from app.db import utcnow
 from app.timeutil import KST, today_kst
+from tests.conftest import local_server_env
 
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
 ROOT = Path(__file__).resolve().parents[2]
@@ -392,23 +393,30 @@ def test_pwa_standalone_staff_home(server, browser):
 def server(tmp_path_factory):
     db = tmp_path_factory.mktemp("e2e") / "e2e.db"
     port = _free_port()
-    env = {**os.environ, "APP_ENV": "development", "DATABASE_URL": f"sqlite:///{db}", "BASE_URL": f"http://127.0.0.1:{port}",
-           "ADMIN_EMAILS": "admin@test.ac.kr", "PROFESSOR_EMAILS": "prof@test.ac.kr"}
+    base = f"http://127.0.0.1:{port}"
+    env = local_server_env(db, base)
     subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=ROOT, env=env, check=True,
                    capture_output=True)
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:create_app", "--factory",
                              "--port", str(port), "--log-level", "warning"], cwd=ROOT, env=env)
-    base = f"http://127.0.0.1:{port}"
-    for _ in range(50):
-        try:
-            if httpx.get(f"{base}/healthz").status_code == 200:
-                break
-        except httpx.HTTPError:
-            time.sleep(0.2)
-    SHOTS.mkdir(parents=True, exist_ok=True)
-    yield base, db
-    proc.terminate()
-    proc.wait(5)
+    try:
+        with httpx.Client(trust_env=False, timeout=1) as probe:
+            for _ in range(60):
+                if proc.poll() is not None:
+                    pytest.fail("Local ClassBridge server exited during startup")
+                try:
+                    if probe.get(f"{base}/healthz").status_code == 200:
+                        break
+                except httpx.HTTPError:
+                    pass
+                time.sleep(0.2)
+            else:
+                pytest.fail("Local ClassBridge server did not start")
+        SHOTS.mkdir(parents=True, exist_ok=True)
+        yield base, db
+    finally:
+        proc.terminate()
+        proc.wait(5)
 
 
 @pytest.fixture(scope="module")

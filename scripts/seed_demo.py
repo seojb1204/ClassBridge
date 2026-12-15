@@ -19,6 +19,13 @@ from app.services.survey_service import QuestionInput  # noqa: E402
 from app.timeutil import today_kst  # noqa: E402
 
 
+def demo_schedule(today):
+    start = today + timedelta(days=1)
+    while start.weekday() >= 5:
+        start += timedelta(days=1)
+    return start, [start.weekday(), (start.weekday() + 2) % 5]
+
+
 def main() -> None:
     s = load_settings()
     if s.is_production:
@@ -31,10 +38,10 @@ def main() -> None:
     prof = user((s.professor_emails or ["prof@test.ac.kr"])[0], "김교수")
     user((s.admin_emails or ["admin@test.ac.kr"])[0], "관리자")
     students = [user(f"student{i}@test.ac.kr", f"가상학생{i}") for i in range(1, 6)]
-    start = today_kst(utcnow()) + timedelta(days=1)
+    start, weekdays = demo_schedule(today_kst(utcnow()))
     booking_service.create_slots(db, prof, booking_service.SlotSpec(
         start_date=start, start_time=time(10), end_time=time(12), duration_minutes=30, repeat_weeks=2,
-        weekdays=[start.weekday(), (start.weekday() + 2) % 7], location="공학관 512호"))
+        weekdays=weekdays, location="공학관 512호"))
     booking_service.create_slots(db, prof, booking_service.SlotSpec(
         start_date=start, start_time=time(15), end_time=time(16), duration_minutes=60, kind="group", capacity=4,
         location="세미나실"))

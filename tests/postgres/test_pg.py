@@ -19,7 +19,7 @@ from app.db import utcnow
 from app.models import Booking, Participation, Response, Slot, User
 from app.services import booking_service, survey_service, user_service
 from app.timeutil import kst_date
-from tests.conftest import ADMIN, PG_URL, login, make_settings, make_slots
+from tests.conftest import ADMIN, PG_URL, login, make_settings, make_slots, validate_pg_test_url
 
 pytestmark = pytest.mark.skipif(not PG_URL, reason="TEST_PG_URL 미설정")
 
@@ -174,8 +174,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authen
 @pytest.fixture
 def pg_app():
     from app.main import create_app
+    validate_pg_test_url(PG_URL)
     app = create_app(make_settings(PG_URL))
     with app.state.engine.begin() as conn:
+        if conn.scalar(text("SELECT current_database()")) != "classbridge_test":
+            pytest.fail("Unexpected database name. No changes made.")
         conn.execute(text("DROP SCHEMA public CASCADE; CREATE SCHEMA public;"))
         conn.execute(text(SUPABASE_LIKE_SETUP))
     command.upgrade(_alembic(PG_URL), "head")  # 스키마는 마이그레이션으로만 생성

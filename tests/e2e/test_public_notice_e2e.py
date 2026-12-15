@@ -7,6 +7,7 @@ from urllib.parse import urlparse
 import httpx
 import pytest
 
+from tests.conftest import local_server_env
 from tests.e2e.test_e2e import ROOT, SHOTS, _free_port
 from tests.e2e.test_e2e import browser as notice_browser  # noqa: F401
 
@@ -16,7 +17,7 @@ pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E not se
 def test_mobile_public_notice_and_direct_login(tmp_path, notice_browser):  # noqa: F811
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
-    env = {**os.environ, "APP_ENV": "test", "DATABASE_URL": f"sqlite:///{tmp_path}/notice.db",
+    env = {**local_server_env(tmp_path / "notice.db", base),
            "PUBLIC_NOTICE_ENABLED": "true", "OPERATOR_NAME": "시험 운영자",
            "OPERATOR_AFFILIATION": "시험 대학", "SUPPORT_EMAIL": "help@example.invalid",
            "GOOGLE_CLIENT_ID": "test-client", "GOOGLE_CLIENT_SECRET": "test-secret",

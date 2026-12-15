@@ -13,3 +13,4 @@ requests==2.34.2
 qrcode[pil]==8.2
 Pillow==13.0.0
 pywebpush==2.5.0
+tzdata==2026.6; sys_platform == "win32"

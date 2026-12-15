@@ -10,10 +10,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-BASH = shutil.which("bash") or (
-    str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe")
-    if os.name == "nt" else None
-)
+# The /c/... paths below are for Git Bash. The WindowsApps WSL shim doesn't
+# inherit the stub environment or use this path format.
+GIT_BASH = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/bin/bash.exe"
+BASH = str(GIT_BASH) if os.name == "nt" and GIT_BASH.is_file() else shutil.which("bash")
 
 
 def shell_path(path: Path) -> str:

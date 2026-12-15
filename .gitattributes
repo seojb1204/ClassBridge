@@ -1,0 +1,2 @@
+# Git Bash and Linux CI must execute the same shell scripts on Windows checkouts.
+*.sh text eol=lf

@@ -5,6 +5,7 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import make_url
 
 from app.config import Settings
 from app.db import Base, utcnow
@@ -14,6 +15,28 @@ from app.timeutil import today_kst
 ADMIN = "admin@test.ac.kr"
 PROF = "prof@test.ac.kr"
 PG_URL = os.getenv("TEST_PG_URL")  # 예: postgresql+psycopg://postgres@127.0.0.1:5433/classbridge_test
+
+
+def validate_pg_test_url(raw: str) -> None:
+    """The PostgreSQL fixture recreates public. Reject unintended targets before connecting."""
+    url = make_url(raw)
+    if (url.get_backend_name() not in {"postgres", "postgresql"}
+            or url.database != "classbridge_test" or url.host not in {"127.0.0.1", "localhost", "::1"}
+            or url.query.keys() - {"sslmode"}):
+        raise ValueError("TEST_PG_URL must target a disposable loopback classbridge_test database")
+
+
+def local_server_env(db, base: str) -> dict[str, str]:
+    """Keep test migrations and workers isolated even in a configured developer shell."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith(("DATABASE_", "GMAIL_", "GOOGLE_", "PUSH_", "AI_", "STAGING_"))
+           and key not in {"TEST_PG_URL", "CLASSBRIDGE_BENCH_URL", "SECRET_KEY", "ALLOWED_EMAIL_DOMAINS"}}
+    env.update(APP_ENV="test", DATABASE_URL=f"sqlite:///{db}", BASE_URL=base,
+               ADMIN_EMAILS=ADMIN, PROFESSOR_EMAILS=PROF, DEV_LOGIN_ENABLED="true",
+               GMAIL_NOTIFICATIONS_ENABLED="false", PUSH_ENABLED="false", AI_MODE="demo",
+               COOKIE_SECURE="false", PUBLIC_NOTICE_ENABLED="false",
+               FEATURE_SUGGESTIONS="true", FEATURE_SURVEYS="true")
+    return env
 
 
 def make_settings(db_url: str, **kw) -> Settings:
