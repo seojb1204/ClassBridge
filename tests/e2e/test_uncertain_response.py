@@ -148,7 +148,20 @@ def test_booking_is_only_confirmed_with_an_acknowledgement_or_a_fresh_read(serve
     card = page.locator(".card.booking.booked")
     expect(card).to_contain_text("10:00")
     # A 200 HTML response from an intermediary is not a cancellation either.
-    page.route(f"**/api/bookings/{rows[0]['id']}/cancel", portal, times=1)
+    cancel_path = f"/api/bookings/{rows[0]['id']}/cancel"
+    cancellations = []
+
+    def cancellation(route):
+        cancellations.append(route.request.url)
+        if len(cancellations) == 1:
+            return portal(route)
+        assert len(cancellations) == 2
+        assert route.fetch().status == 200
+        route.fulfill(status=204)
+
+    # Keep interception active through both immediately following reconciliation
+    # reads. Removing a one-shot handler can race the next browser request.
+    page.route("**" + cancel_path, cancellation)
     card.get_by_role("button", name="예약 취소").click()
     page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
     expect(page.locator(".toast-error").last).to_contain_text("예약이 남아 있습니다")
@@ -157,19 +170,10 @@ def test_booking_is_only_confirmed_with_an_acknowledgement_or_a_fresh_read(serve
     expect(page.locator(".toast-success")).to_have_count(0)
     expect(card).to_contain_text("예약됨")
     assert request(student, "GET", "/api/bookings/mine")[0]["status"] == "booked"
+    assert cancellations == [base + cancel_path]
     capture(student, "check-booking")
     page.locator(".toast").click()
 
-    cancel_path = f"/api/bookings/{rows[0]['id']}/cancel"
-    cancellations = []
-    page.on("request", lambda r: cancellations.append(r.url)
-            if r.method == "POST" and r.url.endswith(cancel_path) else None)
-
-    def cancelled_after_commit(route):
-        assert route.fetch().status == 200
-        route.fulfill(status=204)
-
-    page.route("**" + cancel_path, cancelled_after_commit, times=1)
     card.get_by_role("button", name="예약 취소").click()
     with page.expect_response(lambda r: r.url.endswith(cancel_path), timeout=5000) as cancelled:
         page.get_by_role("dialog").get_by_role("button", name="예약 취소", exact=True).click()
@@ -177,7 +181,7 @@ def test_booking_is_only_confirmed_with_an_acknowledgement_or_a_fresh_read(serve
     expect(page.locator(".card.booking.cancelled")).to_be_visible()
     expect(page.locator(".toast-info")).to_contain_text("예약 내역에서 취소를 확인했습니다")
     assert request(student, "GET", "/api/bookings/mine")[0]["status"] == "cancelled"
-    assert cancellations == [base + cancel_path]
+    assert cancellations == [base + cancel_path] * 2
     student.close()
     staff.close()
 
