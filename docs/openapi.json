@@ -125,6 +125,47 @@
     }
    }
   },
+  "/api/admin/users/search": {
+   "post": {
+    "tags": [
+     "admin"
+    ],
+    "summary": "Search Users",
+    "operationId": "search_users_api_admin_users_search_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UserSearchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/UserPage"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/admin/users/{user_id}/role": {
    "put": {
     "tags": [
@@ -139,6 +180,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "User Id"
       }
      }
@@ -191,6 +234,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "User Id"
       }
      }
@@ -301,6 +346,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "User Id"
       }
      }
@@ -341,6 +388,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "User Id"
       }
      }
@@ -391,6 +440,8 @@
       "required": false,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "default": 0,
        "title": "Offset"
       }
@@ -409,6 +460,24 @@
         }
        ],
        "title": "Action"
+      }
+     },
+     {
+      "name": "before_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "maximum": 2147483647,
+         "minimum": 1
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Id"
       }
      }
     ],
@@ -471,6 +540,7 @@
        "anyOf": [
         {
          "type": "integer",
+         "maximum": 2147483647,
          "minimum": 1
         },
         {
@@ -741,6 +811,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Slot Id"
       }
      }
@@ -789,6 +861,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Slot Id"
       }
      }
@@ -824,6 +898,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Slot Id"
       }
      }
@@ -874,7 +950,7 @@
        "application/json": {
         "schema": {
          "items": {
-          "$ref": "#/components/schemas/MyBookingOut"
+          "$ref": "#/components/schemas/StudentBookingOut"
          },
          "type": "array",
          "title": "Response My Bookings Api Bookings Mine Get"
@@ -966,7 +1042,8 @@
       "schema": {
        "anyOf": [
         {
-         "type": "string"
+         "type": "string",
+         "maxLength": 40
         },
         {
          "type": "null"
@@ -990,6 +1067,36 @@
         }
        ],
        "title": "From Date"
+      }
+     },
+     {
+      "name": "limit",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer",
+         "maximum": 100,
+         "minimum": 1
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Limit"
+      }
+     },
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000000,
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
       }
      }
     ],
@@ -1035,6 +1142,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      }
@@ -1085,6 +1194,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      }
@@ -1234,6 +1345,94 @@
     }
    }
   },
+  "/api/staff/notes/search": {
+   "post": {
+    "tags": [
+     "bookings"
+    ],
+    "summary": "Search Notes",
+    "description": "검색어는 주소와 중간 서버의 URL 로그에 남지 않도록 본문으로 받는다.",
+    "operationId": "search_notes_api_staff_notes_search_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NoteSearchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConsultationNotesPage"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/bookings/search": {
+   "post": {
+    "tags": [
+     "bookings"
+    ],
+    "summary": "Find Student Bookings",
+    "description": "학생 이름·학번·이메일로 검색한다. 전체 일치 건수는 X-Total-Count로 반환한다.",
+    "operationId": "find_student_bookings_api_bookings_search_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StaffBookingSearchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StaffBookingOut"
+         },
+         "type": "array",
+         "title": "Response Find Student Bookings Api Bookings Search Post"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/bookings/{booking_id}/outcome": {
    "post": {
     "tags": [
@@ -1248,6 +1447,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      }
@@ -1287,6 +1488,46 @@
    }
   },
   "/api/bookings/{booking_id}/note": {
+   "get": {
+    "tags": [
+     "bookings"
+    ],
+    "summary": "Get Note",
+    "operationId": "get_note_api_bookings__booking_id__note_get",
+    "parameters": [
+     {
+      "name": "booking_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
+       "title": "Booking Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
    "put": {
     "tags": [
      "bookings"
@@ -1300,6 +1541,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      }
@@ -1352,6 +1595,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      }
@@ -1415,7 +1660,55 @@
       "description": "Successful Response",
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/StudentChoice"
+         },
+         "title": "Response List Students Api Students Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/students/search": {
+   "post": {
+    "tags": [
+     "bookings"
+    ],
+    "summary": "Find Students",
+    "description": "대리 예약·내보내기에서 사용할 활성 학생 검색. 요청당 최대 20명.",
+    "operationId": "find_students_api_students_search_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StudentSearchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StudentChoices"
+        }
        }
       }
      },
@@ -1446,6 +1739,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      }
@@ -1486,6 +1781,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Booking Id"
       }
      },
@@ -1495,6 +1792,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Event Id"
       }
      }
@@ -1566,7 +1865,9 @@
       "schema": {
        "anyOf": [
         {
-         "type": "integer"
+         "type": "integer",
+         "maximum": 9223372036854775807,
+         "minimum": -9223372036854775808
         },
         {
          "type": "null"
@@ -1642,6 +1943,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -1682,6 +1985,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -1776,7 +2081,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SurveyOut"
+         "$ref": "#/components/schemas/SurveyEditorOut"
         }
        }
       }
@@ -1788,6 +2093,25 @@
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
         }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/surveys/defaults": {
+   "get": {
+    "tags": [
+     "surveys"
+    ],
+    "summary": "Survey Defaults",
+    "operationId": "survey_defaults_api_surveys_defaults_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
        }
       }
      }
@@ -1808,6 +2132,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -1818,7 +2144,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SurveyOut"
+         "$ref": "#/components/schemas/SurveyEditorOut"
         }
        }
       }
@@ -1848,6 +2174,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -1868,7 +2196,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SurveyOut"
+         "$ref": "#/components/schemas/SurveyEditorOut"
         }
        }
       }
@@ -1898,6 +2226,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -1933,17 +2263,36 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/SurveyRevisionIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SurveyOut"
+         "$ref": "#/components/schemas/SurveyEditorOut"
         }
        }
       }
@@ -1975,17 +2324,36 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/SurveyRevisionIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SurveyOut"
+         "$ref": "#/components/schemas/SurveyEditorOut"
         }
        }
       }
@@ -2017,6 +2385,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -2027,7 +2397,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/SurveyOut"
+         "$ref": "#/components/schemas/SurveyEditorOut"
         }
        }
       }
@@ -2059,6 +2429,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -2099,6 +2471,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -2164,6 +2538,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -2206,6 +2582,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Survey Id"
       }
      }
@@ -2256,10 +2634,29 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Sid"
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/SurveyTrashIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "204": {
       "description": "Successful Response"
@@ -2291,10 +2688,29 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Sid"
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/SurveyTrashIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "204": {
       "description": "Successful Response"
@@ -2326,6 +2742,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Sid"
       }
      }
@@ -2450,6 +2868,8 @@
       "required": false,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "default": 0,
        "title": "Offset"
       }
@@ -2487,7 +2907,7 @@
         "schema": {
          "type": "array",
          "items": {
-          "$ref": "#/components/schemas/SuggestionOut"
+          "$ref": "#/components/schemas/StaffSuggestionOut"
          },
          "title": "Response Search Api Suggestions Get"
         }
@@ -2568,7 +2988,13 @@
       "description": "Successful Response",
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StaffSuggestionOut"
+         },
+         "type": "array",
+         "title": "Response Search Content Api Suggestions Search Post"
+        }
        }
       }
      },
@@ -2680,6 +3106,8 @@
       "required": false,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "default": 0,
        "title": "Offset"
       }
@@ -2833,7 +3261,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/ReplyIn"
+        "$ref": "#/components/schemas/app__routers__suggestions__ReplyIn"
        }
       }
      }
@@ -2999,7 +3427,9 @@
       "description": "Successful Response",
       "content": {
        "application/json": {
-        "schema": {}
+        "schema": {
+         "$ref": "#/components/schemas/SuggestionOut"
+        }
        }
       }
      },
@@ -3059,9 +3489,41 @@
       "required": false,
       "schema": {
        "type": "integer",
+       "maximum": 2147483647,
        "minimum": 0,
        "default": 0,
        "title": "Offset"
+      }
+     },
+     {
+      "name": "unread_only",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "boolean",
+       "default": false,
+       "title": "Unread Only"
+      }
+     },
+     {
+      "name": "status",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "received",
+          "reviewing",
+          "completed"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
       }
      }
     ],
@@ -3138,6 +3600,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Tid"
       }
      },
@@ -3188,6 +3652,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Tid"
       }
      },
@@ -3243,6 +3709,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Tid"
       }
      },
@@ -3262,7 +3730,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/MessageIn"
+        "$ref": "#/components/schemas/app__routers__support__ReplyIn"
        }
       }
      }
@@ -3303,6 +3771,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Tid"
       }
      }
@@ -3898,6 +4368,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Notification Id"
       }
      }
@@ -3962,6 +4434,7 @@
        "anyOf": [
         {
          "type": "integer",
+         "maximum": 2147483647,
          "minimum": 1
         },
         {
@@ -4037,6 +4510,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Notification Id"
       }
      }
@@ -4078,6 +4553,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Notification Id"
       }
      }
@@ -4359,6 +4836,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Identifier"
       }
      }
@@ -4395,6 +4874,48 @@
     }
    }
   },
+  "/api/lectures/{identifier}/series": {
+   "get": {
+    "tags": [
+     "lectures"
+    ],
+    "summary": "Series Preview",
+    "operationId": "series_preview_api_lectures__identifier__series_get",
+    "parameters": [
+     {
+      "name": "identifier",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
+       "title": "Identifier"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/lectures/{identifier}/cancel": {
    "post": {
     "tags": [
@@ -4409,6 +4930,8 @@
       "required": true,
       "schema": {
        "type": "integer",
+       "maximum": 9223372036854775807,
+       "minimum": -9223372036854775808,
        "title": "Identifier"
       }
      },
@@ -4423,6 +4946,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/LectureCancelIn"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -4450,6 +4990,33 @@
   "schemas": {
    "ActiveChangeIn": {
     "properties": {
+     "expected_role": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "student",
+         "professor",
+         "admin"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Role"
+     },
+     "expected_active": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Active"
+     },
      "is_active": {
       "type": "boolean",
       "title": "Is Active"
@@ -4538,6 +5105,17 @@
       ],
       "title": "Actor Id"
      },
+     "actor_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Actor Name"
+     },
      "action": {
       "type": "string",
       "title": "Action"
@@ -4575,6 +5153,17 @@
    },
    "BookingCancelIn": {
     "properties": {
+     "expected_slot_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Slot Id"
+     },
      "reason": {
       "type": "string",
       "maxLength": 500,
@@ -4588,8 +5177,57 @@
    "BookingCreateIn": {
     "properties": {
      "slot_id": {
-      "type": "integer",
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Slot Id"
+     },
+     "expected_slot_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Slot Revision"
+     },
+     "start_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start At"
+     },
+     "end_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End At"
+     },
+     "location": {
+      "type": "string",
+      "maxLength": 200,
+      "title": "Location",
+      "default": ""
      },
      "student_id": {
       "anyOf": [
@@ -4656,9 +5294,6 @@
      }
     },
     "type": "object",
-    "required": [
-     "slot_id"
-    ],
     "title": "BookingCreateIn"
    },
    "BookingRescheduleIn": {
@@ -4666,6 +5301,18 @@
      "new_slot_id": {
       "type": "integer",
       "title": "New Slot Id"
+     },
+     "expected_new_slot_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected New Slot Revision"
      },
      "expected_slot_id": {
       "anyOf": [
@@ -4696,6 +5343,11 @@
      "booking_id": {
       "type": "integer",
       "title": "Booking Id"
+     },
+     "note_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Note Revision"
      },
      "start_at": {
       "type": "string",
@@ -4730,6 +5382,7 @@
     "type": "object",
     "required": [
      "booking_id",
+     "note_revision",
      "start_at",
      "student_name",
      "student_number",
@@ -4914,8 +5567,72 @@
     "type": "object",
     "title": "HTTPValidationError"
    },
+   "InternalNoteOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "content": {
+      "type": "string",
+      "title": "Content"
+     },
+     "created_on": {
+      "type": "string",
+      "format": "date",
+      "title": "Created On"
+     },
+     "legacy": {
+      "type": "boolean",
+      "title": "Legacy"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "content",
+     "created_on",
+     "legacy"
+    ],
+    "title": "InternalNoteOut"
+   },
+   "LectureCancelIn": {
+    "properties": {
+     "expected_revisions": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string",
+         "pattern": "^[0-9a-f]{64}$"
+        },
+        "type": "array",
+        "maxItems": 26,
+        "minItems": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revisions"
+     }
+    },
+    "type": "object",
+    "title": "LectureCancelIn"
+   },
    "LectureInput": {
     "properties": {
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     },
      "title": {
       "type": "string",
       "maxLength": 120,
@@ -4949,6 +5666,15 @@
       "minimum": 1.0,
       "title": "Weeks",
       "default": 1
+     },
+     "excluded_dates": {
+      "items": {
+       "type": "string",
+       "format": "date"
+      },
+      "type": "array",
+      "maxItems": 26,
+      "title": "Excluded Dates"
      }
     },
     "type": "object",
@@ -4965,6 +5691,10 @@
      "id": {
       "type": "integer",
       "title": "Id"
+     },
+     "preference_key": {
+      "type": "string",
+      "title": "Preference Key"
      },
      "email": {
       "type": "string",
@@ -4994,6 +5724,10 @@
       "type": "string",
       "title": "Csrf Token"
      },
+     "session_remaining_seconds": {
+      "type": "integer",
+      "title": "Session Remaining Seconds"
+     },
      "features": {
       "additionalProperties": {
        "anyOf": [
@@ -5012,110 +5746,16 @@
     "type": "object",
     "required": [
      "id",
+     "preference_key",
      "email",
      "name",
      "role",
      "permissions",
      "csrf_token",
+     "session_remaining_seconds",
      "features"
     ],
     "title": "MeOut"
-   },
-   "MessageIn": {
-    "properties": {
-     "content": {
-      "type": "string",
-      "maxLength": 4000,
-      "minLength": 1,
-      "title": "Content"
-     }
-    },
-    "type": "object",
-    "required": [
-     "content"
-    ],
-    "title": "MessageIn"
-   },
-   "MyBookingOut": {
-    "properties": {
-     "id": {
-      "type": "integer",
-      "title": "Id"
-     },
-     "status": {
-      "type": "string",
-      "title": "Status"
-     },
-     "topic": {
-      "type": "string",
-      "title": "Topic"
-     },
-     "applicant_name": {
-      "type": "string",
-      "title": "Applicant Name"
-     },
-     "student_number": {
-      "type": "string",
-      "title": "Student Number"
-     },
-     "grade": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Grade"
-     },
-     "consultation_type": {
-      "type": "string",
-      "title": "Consultation Type"
-     },
-     "consultation_mode": {
-      "type": "string",
-      "title": "Consultation Mode"
-     },
-     "cancel_reason": {
-      "type": "string",
-      "title": "Cancel Reason"
-     },
-     "created_at": {
-      "type": "string",
-      "format": "date-time",
-      "title": "Created At"
-     },
-     "slot": {
-      "$ref": "#/components/schemas/SlotBrief"
-     },
-     "latest_update_id": {
-      "type": "integer",
-      "title": "Latest Update Id",
-      "default": 0
-     },
-     "unread_update": {
-      "type": "boolean",
-      "title": "Unread Update",
-      "default": false
-     }
-    },
-    "type": "object",
-    "required": [
-     "id",
-     "status",
-     "topic",
-     "applicant_name",
-     "student_number",
-     "grade",
-     "consultation_type",
-     "consultation_mode",
-     "cancel_reason",
-     "created_at",
-     "slot"
-    ],
-    "title": "MyBookingOut",
-    "description": "학생 본인용: 상담 기록(professor_note)은 포함하지 않는다."
    },
    "NoteIn": {
     "properties": {
@@ -5123,6 +5763,18 @@
       "type": "string",
       "maxLength": 10000,
       "title": "Note"
+     },
+     "expected_note_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Note Revision"
      }
     },
     "type": "object",
@@ -5130,6 +5782,32 @@
      "note"
     ],
     "title": "NoteIn"
+   },
+   "NoteSearchIn": {
+    "properties": {
+     "q": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Q",
+      "default": ""
+     },
+     "limit": {
+      "type": "integer",
+      "maximum": 50.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "default": 20
+     },
+     "offset": {
+      "type": "integer",
+      "maximum": 100000.0,
+      "minimum": 0.0,
+      "title": "Offset",
+      "default": 0
+     }
+    },
+    "type": "object",
+    "title": "NoteSearchIn"
    },
    "NotificationResolveIn": {
     "properties": {
@@ -5163,6 +5841,29 @@
        "no_show"
       ],
       "title": "Outcome"
+     },
+     "expected_slot_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Slot Id"
+     },
+     "expected_status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 20
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Status"
      }
     },
     "type": "object",
@@ -5336,21 +6037,6 @@
     ],
     "title": "ReceiptIn"
    },
-   "ReplyIn": {
-    "properties": {
-     "content": {
-      "type": "string",
-      "maxLength": 2000,
-      "minLength": 1,
-      "title": "Content"
-     }
-    },
-    "type": "object",
-    "required": [
-     "content"
-    ],
-    "title": "ReplyIn"
-   },
    "ReplyOut": {
     "properties": {
      "id": {
@@ -5377,6 +6063,33 @@
    },
    "RoleChangeIn": {
     "properties": {
+     "expected_role": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "student",
+         "professor",
+         "admin"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Role"
+     },
+     "expected_active": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Active"
+     },
      "role": {
       "type": "string",
       "enum": [
@@ -5458,6 +6171,7 @@
      },
      "offset": {
       "type": "integer",
+      "maximum": 2147483647.0,
       "minimum": 0.0,
       "title": "Offset",
       "default": 0
@@ -5508,6 +6222,33 @@
    },
    "SlotCancelIn": {
     "properties": {
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     },
+     "expected_booking_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array",
+        "maxItems": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Booking Ids"
+     },
      "force": {
       "type": "boolean",
       "title": "Force",
@@ -5525,6 +6266,18 @@
    },
    "SlotCreateIn": {
     "properties": {
+     "expected_plan_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Plan Revision"
+     },
      "start_date": {
       "type": "string",
       "format": "date",
@@ -5596,6 +6349,15 @@
       ],
       "title": "Weekdays"
      },
+     "excluded_dates": {
+      "items": {
+       "type": "string",
+       "format": "date"
+      },
+      "type": "array",
+      "maxItems": 130,
+      "title": "Excluded Dates"
+     },
      "location": {
       "type": "string",
       "maxLength": 200,
@@ -5623,6 +6385,11 @@
      "id": {
       "type": "integer",
       "title": "Id"
+     },
+     "revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Revision"
      },
      "start_at": {
       "type": "string",
@@ -5679,6 +6446,7 @@
     "type": "object",
     "required": [
      "id",
+     "revision",
      "start_at",
      "end_at",
      "kind",
@@ -5695,6 +6463,18 @@
    },
    "SlotReplaceIn": {
     "properties": {
+     "expected_plan_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Plan Revision"
+     },
      "start_date": {
       "type": "string",
       "format": "date",
@@ -5766,6 +6546,15 @@
       ],
       "title": "Weekdays"
      },
+     "excluded_dates": {
+      "items": {
+       "type": "string",
+       "format": "date"
+      },
+      "type": "array",
+      "maxItems": 130,
+      "title": "Excluded Dates"
+     },
      "location": {
       "type": "string",
       "maxLength": 200,
@@ -5798,6 +6587,18 @@
    },
    "SlotUpdateIn": {
     "properties": {
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     },
      "capacity": {
       "anyOf": [
        {
@@ -5942,7 +6743,14 @@
       "default": false
      },
      "student_id": {
-      "type": "integer",
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Student Id"
      },
      "student_name": {
@@ -5956,6 +6764,11 @@
      "professor_note": {
       "type": "string",
       "title": "Professor Note"
+     },
+     "note_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Note Revision"
      }
     },
     "type": "object",
@@ -5974,9 +6787,82 @@
      "student_id",
      "student_name",
      "student_email",
-     "professor_note"
+     "professor_note",
+     "note_revision"
     ],
     "title": "StaffBookingOut"
+   },
+   "StaffBookingSearchIn": {
+    "properties": {
+     "start": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start"
+     },
+     "days": {
+      "type": "integer",
+      "maximum": 370.0,
+      "minimum": 1.0,
+      "title": "Days",
+      "default": 31
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 40
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "from_date": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Date"
+     },
+     "limit": {
+      "type": "integer",
+      "maximum": 100.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "default": 50
+     },
+     "offset": {
+      "type": "integer",
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "title": "Offset",
+      "default": 0
+     },
+     "q": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Q"
+     }
+    },
+    "type": "object",
+    "required": [
+     "q"
+    ],
+    "title": "StaffBookingSearchIn"
    },
    "StaffOverviewOut": {
     "properties": {
@@ -6064,6 +6950,238 @@
     ],
     "title": "StaffOverviewOut"
    },
+   "StaffSuggestionOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "category": {
+      "type": "string",
+      "title": "Category"
+     },
+     "content": {
+      "type": "string",
+      "title": "Content"
+     },
+     "submitted_on": {
+      "type": "string",
+      "format": "date",
+      "title": "Submitted On"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "is_public": {
+      "type": "boolean",
+      "title": "Is Public"
+     },
+     "deleted_on": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Deleted On"
+     },
+     "replies": {
+      "items": {
+       "$ref": "#/components/schemas/ReplyOut"
+      },
+      "type": "array",
+      "title": "Replies"
+     },
+     "can_reply_to_receipt": {
+      "type": "boolean",
+      "title": "Can Reply To Receipt"
+     },
+     "internal_notes": {
+      "items": {
+       "$ref": "#/components/schemas/InternalNoteOut"
+      },
+      "type": "array",
+      "title": "Internal Notes"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "category",
+     "content",
+     "submitted_on",
+     "status",
+     "is_public",
+     "deleted_on",
+     "can_reply_to_receipt",
+     "internal_notes"
+    ],
+    "title": "StaffSuggestionOut"
+   },
+   "StudentBookingOut": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "topic": {
+      "type": "string",
+      "title": "Topic"
+     },
+     "applicant_name": {
+      "type": "string",
+      "title": "Applicant Name"
+     },
+     "student_number": {
+      "type": "string",
+      "title": "Student Number"
+     },
+     "grade": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Grade"
+     },
+     "consultation_type": {
+      "type": "string",
+      "title": "Consultation Type"
+     },
+     "consultation_mode": {
+      "type": "string",
+      "title": "Consultation Mode"
+     },
+     "cancel_reason": {
+      "type": "string",
+      "title": "Cancel Reason"
+     },
+     "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Created At"
+     },
+     "slot": {
+      "$ref": "#/components/schemas/SlotBrief"
+     },
+     "latest_update_id": {
+      "type": "integer",
+      "title": "Latest Update Id",
+      "default": 0
+     },
+     "unread_update": {
+      "type": "boolean",
+      "title": "Unread Update",
+      "default": false
+     },
+     "change_deadline": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Change Deadline"
+     },
+     "can_change": {
+      "type": "boolean",
+      "title": "Can Change",
+      "default": false
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "status",
+     "topic",
+     "applicant_name",
+     "student_number",
+     "grade",
+     "consultation_type",
+     "consultation_mode",
+     "cancel_reason",
+     "created_at",
+     "slot"
+    ],
+    "title": "StudentBookingOut"
+   },
+   "StudentChoice": {
+    "properties": {
+     "id": {
+      "type": "integer",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "email": {
+      "type": "string",
+      "title": "Email"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name",
+     "email"
+    ],
+    "title": "StudentChoice"
+   },
+   "StudentChoices": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/StudentChoice"
+      },
+      "type": "array",
+      "title": "Items"
+     },
+     "has_more": {
+      "type": "boolean",
+      "title": "Has More"
+     }
+    },
+    "type": "object",
+    "required": [
+     "items",
+     "has_more"
+    ],
+    "title": "StudentChoices"
+   },
+   "StudentSearchIn": {
+    "properties": {
+     "q": {
+      "type": "string",
+      "maxLength": 320,
+      "title": "Q",
+      "default": ""
+     },
+     "offset": {
+      "type": "integer",
+      "maximum": 2147483647.0,
+      "minimum": 0.0,
+      "title": "Offset",
+      "default": 0
+     }
+    },
+    "type": "object",
+    "title": "StudentSearchIn"
+   },
    "SubmitIn": {
     "properties": {
      "answers": {
@@ -6087,6 +7205,7 @@
        ]
       },
       "type": "object",
+      "maxProperties": 50,
       "title": "Answers"
      }
     },
@@ -6272,7 +7391,7 @@
     ],
     "title": "SurveyCreateIn"
    },
-   "SurveyOut": {
+   "SurveyEditorOut": {
     "properties": {
      "access_mode": {
       "type": "string",
@@ -6358,6 +7477,10 @@
       },
       "type": "array",
       "title": "Questions"
+     },
+     "revision": {
+      "type": "string",
+      "title": "Revision"
      }
     },
     "type": "object",
@@ -6374,30 +7497,79 @@
      "closes_at",
      "min_results",
      "source_survey_id",
-     "questions"
+     "questions",
+     "revision"
     ],
-    "title": "SurveyOut"
+    "title": "SurveyEditorOut"
    },
    "SurveyPurgeIn": {
     "properties": {
-     "confirmation": {
-      "type": "string",
-      "title": "Confirmation"
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     },
+     "expected_updated_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Updated At"
      },
      "response_count": {
       "type": "integer",
+      "minimum": 0.0,
       "title": "Response Count"
+     },
+     "confirmation": {
+      "type": "string",
+      "title": "Confirmation"
      }
     },
     "type": "object",
     "required": [
-     "confirmation",
-     "response_count"
+     "response_count",
+     "confirmation"
     ],
     "title": "SurveyPurgeIn"
    },
+   "SurveyRevisionIn": {
+    "properties": {
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     }
+    },
+    "type": "object",
+    "title": "SurveyRevisionIn"
+   },
    "SurveyStaffListOut": {
     "properties": {
+     "updated_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Updated At"
+     },
      "access_mode": {
       "type": "string",
       "title": "Access Mode"
@@ -6468,6 +7640,7 @@
     },
     "type": "object",
     "required": [
+     "updated_at",
      "access_mode",
      "public_token",
      "id",
@@ -6528,6 +7701,18 @@
       "type": "string",
       "title": "Status"
      },
+     "opens_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Opens At"
+     },
      "closes_at": {
       "anyOf": [
        {
@@ -6557,6 +7742,7 @@
      "course_name",
      "semester",
      "status",
+     "opens_at",
      "closes_at",
      "is_open",
      "participated"
@@ -6679,8 +7865,62 @@
     ],
     "title": "SurveyStudentOut"
    },
+   "SurveyTrashIn": {
+    "properties": {
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     },
+     "expected_updated_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Updated At"
+     },
+     "response_count": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Response Count"
+     }
+    },
+    "type": "object",
+    "title": "SurveyTrashIn"
+   },
    "SurveyUpdateIn": {
     "properties": {
+     "expected_revision": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^[a-f0-9]{64}$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Revision"
+     },
      "access_mode": {
       "anyOf": [
        {
@@ -6896,6 +8136,69 @@
     ],
     "title": "UserOut"
    },
+   "UserPage": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/UserOut"
+      },
+      "type": "array",
+      "title": "Items"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     }
+    },
+    "type": "object",
+    "required": [
+     "items",
+     "total"
+    ],
+    "title": "UserPage"
+   },
+   "UserSearchIn": {
+    "properties": {
+     "q": {
+      "type": "string",
+      "maxLength": 80,
+      "title": "Q",
+      "default": ""
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "student",
+         "professor",
+         "admin"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "offset": {
+      "type": "integer",
+      "maximum": 1000000.0,
+      "minimum": 0.0,
+      "title": "Offset",
+      "default": 0
+     },
+     "limit": {
+      "type": "integer",
+      "maximum": 100.0,
+      "minimum": 1.0,
+      "title": "Limit",
+      "default": 50
+     }
+    },
+    "type": "object",
+    "title": "UserSearchIn"
+   },
    "ValidationError": {
     "properties": {
      "loc": {
@@ -6936,6 +8239,37 @@
     ],
     "title": "ValidationError"
    },
+   "app__routers__suggestions__ReplyIn": {
+    "properties": {
+     "content": {
+      "type": "string",
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Content"
+     },
+     "audience": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "staff",
+         "receipt",
+         "public"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Audience"
+     }
+    },
+    "type": "object",
+    "required": [
+     "content"
+    ],
+    "title": "ReplyIn"
+   },
    "app__routers__suggestions__StatusIn": {
     "properties": {
      "status": {
@@ -6946,6 +8280,22 @@
        "archived"
       ],
       "title": "Status"
+     },
+     "expected_status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "new",
+         "reviewed",
+         "archived"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Status"
      }
     },
     "type": "object",
@@ -6953,6 +8303,33 @@
      "status"
     ],
     "title": "StatusIn"
+   },
+   "app__routers__support__ReplyIn": {
+    "properties": {
+     "content": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1,
+      "title": "Content"
+     },
+     "expected_updated_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Updated At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "content"
+    ],
+    "title": "ReplyIn"
    },
    "app__routers__support__StatusIn": {
     "properties": {
@@ -6964,6 +8341,18 @@
        "completed"
       ],
       "title": "Status"
+     },
+     "expected_updated_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Updated At"
      }
     },
     "type": "object",
