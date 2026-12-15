@@ -116,7 +116,7 @@ def test_mobile_calendar_week_list_and_details(server, browser, email, path, vie
         assert p.locator(".calendar-view-switch button").all_text_contents() == ["달력형", "목록형"]
     else:
         assert p.locator(".calendar-view-switch").count() == 0
-    assert p.get_by_role("grid", name="달력형 주간 시간표", exact=True).is_visible()
+    assert p.get_by_role("group", name="달력형 주간 시간표", exact=True).is_visible()
     assert p.locator(".week-grid .day-head").count() == 5
     expect(p.locator(".week-grid .slot.open")).to_have_count(5)
     expect(p.locator(".legacy-weekend-event")).to_have_count(4 if path == "/slots" else 2)

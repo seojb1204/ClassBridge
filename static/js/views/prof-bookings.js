@@ -24,7 +24,7 @@ let calendarVersion = 0;
 let todayPanel = null;
 
 function viewSwitcher(root) {
-  return h("div", { class: "calendar-toggle", "aria-label": "예약 관리 보기 방식" },
+  return h("div", { class: "calendar-toggle", role: "group", "aria-label": "예약 관리 보기 방식" },
     h("a", { class: "btn desktop-timetable-link", href: "#/slots" }, "시간표"),
     ...[["list", "예약 목록"], ["activity", "예약 활동 기록"]].map(([value, label]) =>
       h("button", { class: "btn", "aria-pressed": String(viewMode === value),

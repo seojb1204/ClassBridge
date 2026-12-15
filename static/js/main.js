@@ -91,7 +91,7 @@ function renderMobileTabs() {
         event.currentTarget.setAttribute("aria-expanded", String(open));
         if (open) [...nav.querySelectorAll("a, button")].find(el => el.getClientRects().length > 0)?.focus({ preventScroll: true });
       } },
-    h("span", { class: "mobile-tab-icon", "aria-hidden": "true" }, "☰"), h("span", {}, "더보기")));
+    navIcon("menu"), h("span", {}, "더보기")));
   // Keep the sheet attached to the real tab-bar height, including safe areas.
   if (!tabs._heightObserver) {
     tabs._heightObserver = new ResizeObserver(() => document.documentElement.style.setProperty("--mobile-tabs-height", `${tabs.getBoundingClientRect().height}px`));

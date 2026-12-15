@@ -68,7 +68,7 @@ export async function renderRegistration(root) {
     "aria-label": "일정 등록", tabindex: -1},
     h("div", {class: "registration-heading"}, h("h1", {}, "일정 등록"),
       h("button", {class: "btn registration-close", type: "button", "aria-label": "등록 창 닫기", onclick: close}, "×")),
-    h("div", {class: "calendar-toggle registration-tabs", "aria-label": "등록할 일정 종류"}, buttons), panel);
+    h("div", {class: "calendar-toggle registration-tabs", role: "group", "aria-label": "등록할 일정 종류"}, buttons), panel);
   sheet.addEventListener('keydown', event => {
     if (document.querySelector('#modal-root [role="dialog"]')) return;
     if (event.key === 'Escape') { event.preventDefault(); close(); }

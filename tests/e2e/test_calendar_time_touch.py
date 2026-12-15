@@ -4,6 +4,8 @@ import os
 import pytest
 from playwright.sync_api import expect
 
+from tests.conftest import future_day
+from tests.e2e.quality_helpers import go_to_day, request
 from tests.e2e.test_e2e import Session, browser, server  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
@@ -55,3 +57,47 @@ def test_student_blank_time_does_not_create_booking(server, browser):  # noqa: F
     assert not writes
     assert p.locator(".lecture-create-form").count() == 0
     session.close()
+
+
+@pytest.mark.parametrize("width", [360, 1366])
+def test_keyboard_skips_covered_blank_buttons_and_preselects_free_quarter(server, browser, width):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, "prof@test.ac.kr", {"width": width, "height": 800}, service_workers="block")
+    page = s.page
+    day = future_day(3 if width == 360 else 18)
+    ids = request(s, "POST", "/api/slots", {
+        "start_date": str(day), "start_time": "11:00", "end_time": "12:30", "duration_minutes": 30,
+    })["slot_ids"]
+    go_to_day(s, day)
+    grid = page.get_by_role("group", name="달력형 주간 시간표")
+    expect(grid.locator("button.calendar-time-cell[tabindex='0']")).to_have_count(1)
+    expect(grid.get_by_role("button", name="예약 0명 일정 보기").first).to_be_visible()
+    expect(page.locator(".week-nav").get_by_role("heading", level=2)).to_be_visible()
+    column = f"button.calendar-time-cell[aria-label^='{day.month}월 {day.day}일 ']"
+    cells = grid.locator(column)
+    assert all("11:00" not in value for value in cells.evaluate_all("els => els.map(el => el.ariaLabel)"))
+    before = grid.locator(column + "[aria-label$='10:00 시간 선택']")
+    after = grid.locator(column + "[aria-label$='12:30 시간 선택']")
+    before.focus()
+    page.keyboard.press("End")
+    last = grid.locator("button.calendar-time-cell").last
+    expect(last).to_be_focused()
+    page.keyboard.press("ArrowRight")
+    expect(last).to_be_focused()
+    page.keyboard.press("Home")
+    page.keyboard.press("ArrowLeft")
+    expect(grid.locator("button.calendar-time-cell").first).to_be_focused()
+    before.focus()
+    page.keyboard.press("ArrowDown")
+    expect(after).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(before).to_be_focused()
+    page.keyboard.press("Tab")
+    expect(grid.locator(f"button[data-slot-id='{ids[0]}']")).to_be_focused()
+    page.keyboard.press("Shift+Tab")
+    expect(before).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    expect(page.get_by_label("시작", exact=True)).to_have_value("12:30")
+    expect(page.get_by_label("날짜(시작일)", exact=True)).to_have_value(str(day))
+    s.close()

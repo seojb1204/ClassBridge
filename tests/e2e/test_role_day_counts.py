@@ -3,6 +3,7 @@ import os
 import re
 from datetime import timedelta
 
+import httpx
 import pytest
 from playwright.sync_api import expect
 
@@ -13,10 +14,21 @@ from tests.e2e.test_e2e import SHOTS, Session, browser, server  # noqa: F401
 pytestmark = pytest.mark.skipif(not os.getenv('RUN_E2E'), reason='RUN_E2E 미설정')
 
 
+@pytest.fixture(scope="module")
+def accounts(server):  # noqa: F811
+    base, _ = server
+    # Admin-only runs must not depend on previous tests provisioning these accounts.
+    with httpx.Client(base_url=base, trust_env=False) as client:
+        for email in ("student@test.ac.kr", "prof@test.ac.kr"):
+            client.post("/auth/dev/login", json={"email": email}).raise_for_status()
+            client.cookies.clear()
+    return base
+
+
 @pytest.mark.parametrize('role', ['student', 'prof', 'admin'])
 @pytest.mark.parametrize('width', [360, 390, 1366])
-def test_role_counts_and_navigation(server, browser, role, width):  # noqa: F811
-    base, _ = server
+def test_role_counts_and_navigation(accounts, browser, role, width):  # noqa: F811
+    base = accounts
     s = Session(browser, base, f'{role}@test.ac.kr', {'width': width, 'height': 844}, service_workers='block')
     p = s.page
     today = today_kst(utcnow())
@@ -51,7 +63,7 @@ def test_role_counts_and_navigation(server, browser, role, width):  # noqa: F811
         assert p.locator('.daily .cards .card').count() == 3
         assert p.locator('#mobile-tabs').is_visible()
     else:
-        p.get_by_role('grid', name='달력형 주간 시간표').wait_for()
+        p.get_by_role('group', name='달력형 주간 시간표').wait_for()
     assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
     s.shot(f'role-audit-01-{role}-{width}-calendar')
     if width <= 720:

@@ -63,7 +63,7 @@ async function inbox(root) {
     h("button", { type: "submit", class: "btn" }, "검색"),
     h("button", { type: "button", class: "btn", onclick: () => { filter.query = ""; pageOffset = 0; reload(); } }, "검색 지우기"));
   searchForm.addEventListener("submit", e => { e.preventDefault(); filter.query = search.value.trim(); pageOffset = 0; reload(); });
-  const statusTabs = h("div", { class: "toolbar", "aria-label": "건의 상태 빠른 필터" },
+  const statusTabs = h("div", { class: "toolbar", role: "group", "aria-label": "건의 상태 빠른 필터" },
     ...[["", "전체"], ["new", "새 건의"], ["reviewed", "검토 중"], ["archived", "보관"]].map(([value, label]) =>
       h("button", { type: "button", class: filter.status === value ? "btn primary" : "btn",
         "aria-pressed": String(filter.status === value), onclick: () => { filter.status = value; pageOffset = 0; reload(); } },

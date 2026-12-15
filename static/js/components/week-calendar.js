@@ -6,6 +6,7 @@ const MOBILE = window.matchMedia("(max-width: 720px)");
 const DAYS = ["월", "화", "수", "목", "금", "토", "일"];
 const visitedCalendarRoutes = new Set();
 const STEP = 15; // 분 단위 행 높이
+let hintSequence = 0;
 
 export function isMobile() { return MOBILE.matches; }
 
@@ -132,7 +133,7 @@ export function calendarLegend(student = false) {
   const items = student
     ? [["open", "예약 가능"], ["mine", "내 예약"], ["closed", "마감·불가"], ["lecture", "강의"]]
     : [["open", "상담 가능"], ["reserved", "예약됨"], ["closed", "마감·불가"], ["lecture", "강의"]];
-  return h("div", { class: "legend", "aria-label": "달력 상태 색상 안내" },
+  return h("div", { class: "legend", role: "group", "aria-label": "달력 상태 색상 안내" },
     ...items.map(([kind, label]) => h("span", { class: `lg ${kind}` }, label)));
 }
 
@@ -219,10 +220,56 @@ function runButton(o, run, a, b) {
     h("span", { class: "slot-meta" }, state));
 }
 
+// One tab stop for the blank part of the timetable. Real events and day
+// selectors remain normal buttons, without 25–120 empty stops in front of them.
+function blankTimeKeys() {
+  const cells = [];
+  let active;
+  return {
+    add(cell, column, hour) {
+      const index = cells.length;
+      cells.push({ cell, column, hour });
+      cell.tabIndex = index ? -1 : 0;
+      active ||= cell;
+      cell.onfocus = () => {
+        active.tabIndex = -1;
+        active = cell;
+        cell.tabIndex = 0;
+      };
+      cell.onkeydown = event => {
+        if (event.altKey || event.ctrlKey || event.metaKey) return;
+        let next = index;
+        switch (event.key) {
+          case "Home": next = 0; break;
+          case "End": next = cells.length - 1; break;
+          case "ArrowRight": if (cells[next + 1]?.hour === hour) next++; break;
+          case "ArrowLeft": if (cells[next - 1]?.hour === hour) next--; break;
+          case "ArrowUp": case "ArrowDown": {
+            const step = event.key === "ArrowUp" ? -1 : 1;
+            do { next += step; } while (cells[next] && cells[next].column !== column);
+            break;
+          }
+          default: return;
+        }
+        event.preventDefault();
+        cells[next]?.cell.focus();
+      };
+    },
+  };
+}
+
 function renderWeekly(o, byDay) {
   const displayByDay = {};
+  const occupied = new Map();
   for (const slot of consultationFirstEvents(o.slots)) {
-    (displayByDay[kstParts(slot.start_at).date] ||= []).push(slot);
+    const start = kstParts(slot.start_at), end = kstParts(slot.end_at);
+    (displayByDay[start.date] ||= []).push(slot);
+    if (!o.onTimeSelect) continue;
+    const from = start.hour * 60 + start.minute;
+    const until = end.date !== start.date ? 1440 : end.hour * 60 + end.minute;
+    const busy = occupied.get(start.date) || new Set();
+    for (let t = Math.ceil(from / STEP) * STEP; t < until; t += STEP) busy.add(t);
+    occupied.set(start.date, busy);
   }
   const days = o.gridDays || Array.from({ length: 5 }, (_, d) => addDays(o.weekStart, d));
   const rowPx = o.compactGrid ? 24 : 18;
@@ -240,7 +287,13 @@ function renderWeekly(o, byDay) {
     maxH = Math.min(24, Math.max(16, Math.max(...ends) + 1));
   }
   const rows = ((maxH - minH) * 60) / STEP;
-  const grid = h("div", { class: "week-grid", role: "grid", "aria-label": "달력형 주간 시간표" });
+  // This CSS layout contains overlapping intervals and independent buttons,
+  // not a table of cells with the ARIA grid interaction model.
+  const grid = h("div", { class: "week-grid", role: "group", "aria-label": "달력형 주간 시간표" });
+  const blankKeys = blankTimeKeys();
+  const dayLabels = days.map(fmtDate);
+  const hintId = `calendar-keys-${++hintSequence}`;
+  const clock = n => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
   grid.style.gridTemplateRows = `auto repeat(${rows}, ${rowPx}px)`;
   grid.style.gridTemplateColumns = `${o.compactGrid ? 36 : 56}px repeat(${days.length}, minmax(0, 1fr))`;
   grid.append(h("div", { class: "corner" }));
@@ -250,12 +303,13 @@ function renderWeekly(o, byDay) {
     const items = byDay[day] || [];
     const archived = (o.cleanupSlots || []).filter(s => kstParts(s.start_at).date === day);
     const hasEvents = items.length || archived.length;
+    const summary = o.dayCountMode === "booked" ? `예약 ${dayCount(o, items)}명` : "";
     const head = h(hasEvents ? "button" : "div", { class: `day-head${day === todayKst() ? " is-today" : ""}`,
       ...(hasEvents ? { type: "button", "aria-haspopup": "dialog", dataset: { day },
-        title: `${fmtDate(day)} 일정 보기`, "aria-label": `${fmtDate(day)} 일정 보기`,
+        title: `${fmtDate(day)} 일정 보기`, "aria-label": [fmtDate(day), summary, "일정 보기"].filter(Boolean).join(" "),
         onclick: () => chooseTime(o, day, items, archived).catch(errorToast) } : {}) },
     h("strong", {}, weekday), " ", day.slice(5).replace("-", "/"));
-    if (o.dayCountMode === "booked") head.append(h("small", { class: "reserved-day-count" }, `예약 ${dayCount(o, byDay[day] || [])}명`));
+    if (summary) head.append(h("small", { class: "reserved-day-count" }, summary));
     head.style.gridColumn = String(d + 2);
     grid.append(head);
   }
@@ -264,18 +318,23 @@ function renderWeekly(o, byDay) {
     label.style.gridRow = `${((hr - minH) * 60) / STEP + 2} / span ${60 / STEP}`;
     grid.append(label);
     for (let d = 0; d < days.length; d++) {
+      const free = [0, 15, 30, 45].filter(minute => !occupied.get(days[d])?.has(hr * 60 + minute));
+      const selectable = o.onTimeSelect && free.length;
       const selectTime = (event) => {
         const rect = event.currentTarget.getBoundingClientRect();
-        // Keyboard activation selects the labelled hour; touch picks a quarter.
+        // Keyboard activation selects the first visible quarter, never an
+        // obscured appointment underneath the original hour button.
         const minute = event.detail && rect.height
-          ? Math.max(0, Math.min(3, Math.floor((event.clientY - rect.top) / rect.height * 4))) * 15 : 0;
+          ? Math.max(0, Math.min(3, Math.floor((event.clientY - rect.top) / rect.height * 4))) * STEP : free[0];
+        if (!free.includes(minute)) return;
         const start = hr * 60 + minute, end = Math.min(23 * 60 + 59, start + 30);
-        const clock = n => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
         o.onTimeSelect?.({ date: days[d], start: clock(start), end: clock(end), duration: end - start });
       };
-      const cell = h(o.onTimeSelect ? "button" : "div", { class: "cell calendar-time-cell",
-        ...(o.onTimeSelect ? { type: "button", onclick: selectTime,
-          "aria-label": `${fmtDate(days[d])} ${String(hr).padStart(2, "0")}:00 시간 선택` } : {}) });
+      const cell = h(selectable ? "button" : "div", { class: "cell calendar-time-cell",
+        ...(selectable ? { type: "button", onclick: selectTime, "aria-describedby": hintId,
+          "aria-label": `${dayLabels[d]} ${clock(hr * 60 + free[0])} ${o.studentBooking ? "빈 시간 안내" : "시간 선택"}` }
+          : { "aria-hidden": "true" }) });
+      if (selectable) blankKeys.add(cell, d, hr);
       cell.style.gridRow = `${((hr - minH) * 60) / STEP + 2} / span ${60 / STEP}`;
       cell.style.gridColumn = String(d + 2);
       grid.append(cell);
@@ -313,6 +372,8 @@ function renderWeekly(o, byDay) {
   }
   const wrap = h("div", { class: `week-wrap${o.compactGrid ? " mobile-grid-wrap" : ""}`,
     ...(o.compactGrid ? { tabindex: "0", role: "region", "aria-label": "시간표 스크롤 영역" } : {}) }, grid);
+  if (o.onTimeSelect) wrap.append(h("span", { class: "sr-only", id: hintId },
+    "방향키로 빈 시간을 이동하고 Tab 키로 등록된 일정으로 넘어갑니다."));
   wrap.dataset.weekStart = o.weekStart;
   wrap.dataset.route = globalThis.location?.hash || "";
   if (o.compactGrid) {
@@ -569,7 +630,8 @@ function renderDailyTimeline(o, slots, day) {
 export function weekNav(weekStart, onChange) {
   return h("div", { class: "week-nav" },
     h("button", { class: "btn", onclick: () => onChange(addDays(weekStart, -7)), "aria-label": "이전 주" }, "‹ 이전"),
-    h("strong", { tabindex: "-1", "aria-label": `${fmtDate(weekStart)} – ${fmtDate(addDays(weekStart, 6))}` },
+    h("strong", { tabindex: "-1", role: "heading", "aria-level": "2",
+      "aria-label": `${fmtDate(weekStart)} – ${fmtDate(addDays(weekStart, 6))}` },
       `${weekStart.slice(5).replace("-", ".")}–${addDays(weekStart, 6).slice(5).replace("-", ".")}${weekStart.slice(0,4) !== addDays(weekStart,6).slice(0,4) ? ` (${weekStart.slice(0,4)}–${addDays(weekStart,6).slice(0,4)})` : ""}`),
     h("button", { class: "btn", onclick: () => onChange(mondayOf(todayKst())), "aria-label": "이번 주로 이동" }, "오늘"),
     h("button", { class: "btn", onclick: () => onChange(addDays(weekStart, 7)), "aria-label": "다음 주" }, "다음 ›"));
