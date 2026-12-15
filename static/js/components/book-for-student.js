@@ -1,4 +1,4 @@
-import { post } from "../api.js";
+import { saveBooking } from "../api.js";
 import { addDays, kstInputToIso, kstParts, nextWeekday } from "../time.js";
 import { busy, confirmAction, field, h, mount, toast } from "../ui.js";
 import { studentLookup } from "./student-lookup.js";
@@ -65,7 +65,7 @@ export function staffBookingForm(onSaved = () => {}, seed = null) {
         if (!approved || !form.isConnected) return;
       }
       form.inert = true;
-      const result = await post("/api/bookings", { student_id: who?.id ?? null,
+      const result = await saveBooking({ student_id: who?.id ?? null,
         applicant_name: name.value.trim(), start_at: startAt, end_at: endAt, location: place.value, topic: topic.value });
       if (!form.isConnected) return;
       toast("예약을 등록했습니다", "success");

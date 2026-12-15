@@ -2,7 +2,7 @@ import { preference, savePreference } from "../preferences.js";
 import { prefetchWeeks } from "../calendar-prefetch.js";
 import { availableDaysPanel, loadAvailableDays } from "../components/available-days.js";
 // 학생: 상담 시간표 보기 · 예약 · 변경
-import { calendarGet as get, clearCalendarCache, post } from "../api.js";
+import { calendarGet as get, clearCalendarCache, saveBooking } from "../api.js";
 import { announcementPanel, loadAnnouncement } from "../components/announcement.js";
 import { bookingDeadline } from "../components/booking-deadline.js";
 import { isMobile, onLayoutChange, calendarLegend, renderCalendar, revealSelectedDay, weekNav } from "../components/week-calendar.js";
@@ -117,6 +117,24 @@ async function draw(root, revealDay = false, background = false) {
   }
   if (revealDay) revealSelectedDay(root);
   prefetchWeeks(weekStart, ['slots', 'lectures/calendar']);
+  return mine;
+}
+
+// When a response is lost the write may already have committed. Report only
+// the current state from a fresh read, never an assumed outcome or an automatic retry.
+export function reportBookingCheck(latest, slotId, cancelledId = null) {
+  if (!latest) return; // The current view has its own retry action if reading also failed.
+  if (cancelledId != null) {
+    const row = latest.find(b => b.id === cancelledId);
+    if (row?.status === "cancelled") toast("예약 내역에서 취소를 확인했습니다.");
+    else toast(row?.status === "booked" ? "취소가 확인되지 않았습니다. 현재 내역에는 예약이 남아 있습니다."
+      : "취소 여부를 확인하지 못했습니다. 최신 예약 내역을 확인해 주세요.", "error");
+    return;
+  }
+  const current = latest.find(b => b.status === "booked");
+  if (current?.slot.id === slotId) toast("예약 내역에서 선택한 시간의 예약을 확인했습니다.");
+  else toast(current ? "선택한 시간이 아닌 다른 시간에 예약되어 있습니다. 현재 예약을 확인하세요."
+    : "예약이 확인되지 않았습니다. 현재 내역에 예약이 없습니다.", "error");
 }
 
 async function openSlot(root, s, active, policy) {
@@ -144,16 +162,20 @@ async function openSlot(root, s, active, policy) {
       { label: "돌아가기", value: null },
       ...(closed ? [] : [{ label: "예약 취소", danger: true, handler: async () => {
         try {
-          await post(`/api/bookings/${active.id}/cancel`, { expected_slot_id: s.id });
+          await saveBooking({ expected_slot_id: s.id }, active.id, "cancel");
           return true;
         } catch (e) {
+          if (e.code === "unknown_booking") return "check";
           errorToast(e);
           return staleCodes.has(e.code) || e.status === 0 ? "refresh" : false;
         }
       } }]),
     ]);
     if (result === true) toast("예약을 취소했습니다.", "success");
-    if (result) await draw(root);
+    if (result) {
+      const latest = await draw(root);
+      if (result === "check") reportBookingCheck(latest, s.id, active.id);
+    }
     return;
   }
   if (!s.bookable) { toast(s.reason || "예약할 수 없는 시간입니다", "error"); return; }
@@ -195,27 +217,28 @@ async function openSlot(root, s, active, policy) {
         student_number: studentNumber.value, grade: grade.value ? +grade.value : null,
         consultation_type: consultationType.value, consultation_mode: consultationMode.value };
       try {
-        if (active) await post(`/api/bookings/${active.id}/reschedule`, {
+        if (active) await saveBooking({
           new_slot_id: s.id, expected_slot_id: active.slot.id, expected_new_slot_revision: s.revision,
-        });
-        else await post("/api/bookings", {
+        }, active.id, "reschedule");
+        else await saveBooking({
           slot_id: s.id, expected_slot_revision: s.revision, ...values,
         });
         pendingDraft.delete(root);
         return true;
       } catch (e) {
         if (e.code === "slot_full") toast("다른 학생이 먼저 예약했습니다. 가능한 시간을 다시 선택해 주세요.", "error");
-        else errorToast(e);
+        else if (e.code !== "unknown_booking") errorToast(e);
         if (staleCodes.has(e.code) || e.status === 0) {
           if (!active) pendingDraft.set(root, values);
-          return "refresh";
+          return e.code === "unknown_booking" ? "check" : "refresh";
         }
         return false;
       }
     } },
   ], { closeOnBack: true, focusDialog: true });
-  if (result === "refresh") {
-    await draw(root);
+  if (result === "refresh" || result === "check") {
+    const latest = await draw(root);
+    if (result === "check") reportBookingCheck(latest, s.id);
     const draftNotice = root.querySelector(".booking-draft, .booking-active");
     if (draftNotice?.isConnected) {
       draftNotice.focus({ preventScroll: true });

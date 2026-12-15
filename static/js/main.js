@@ -188,7 +188,12 @@ async function start() {
   const reason = history.state?.signedOut;
   if (reason) history.replaceState(null, "", location.href);
   try {
-    state.me = await get("/api/me");
+    const me = await get("/api/me");
+    if (!Number.isSafeInteger(me.id) || !Array.isArray(me.permissions) || !me.csrf_token ||
+        !["student", "professor", "admin"].includes(me.role)) {
+      throw new ApiError(0, "invalid_response", "로그인 응답을 확인할 수 없습니다. 다시 시도해 주세요.");
+    }
+    state.me = me;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       document.getElementById("mobile-tabs").hidden = true;
@@ -197,6 +202,7 @@ async function start() {
         return;
       } catch (error) { e = error; }
     }
+    document.getElementById("mobile-tabs").hidden = true;
     mount(view, h("p", { class: "error-box", role: "alert" }, e.message),
       h("button", { class: "btn primary", onclick: () => location.reload() }, "다시 시도"));
     return;

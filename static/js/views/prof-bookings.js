@@ -8,7 +8,7 @@ import { bookingRoster, bookingType } from "../components/booking-roster.js";
 import { bookingActivity, eventLabels } from "../components/booking-activity.js";
 import { noteEditor } from "../components/note-editor.js";
 // 교수자·관리자: 예약 현황 · 완료/미참석 · 상담 기록 · 대리 예약 · 일정 조정
-import { calendarGet, clearCalendarCache, get, post } from "../api.js";
+import { calendarGet, clearCalendarCache, get, saveBooking } from "../api.js";
 import { fmtDateTime, fmtDateTimeRange, kstParts, mondayOf, todayKst } from "../time.js";
 import { onLayoutChange, calendarLegend, renderCalendar, staffCalendarSlots, weekNav } from "../components/week-calendar.js";
 import {
@@ -96,16 +96,16 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
     if (result === null) break;
     try {
       if (result === "completed" || result === "no_show") {
-        await post(`/api/bookings/${b.id}/outcome`, {
+        await saveBooking({
           outcome: result, expected_status: b.status, expected_slot_id: b.slot.id,
-        });
+        }, b.id, "outcome");
         b.status = result; changed = true; toast("상담 결과를 저장했습니다.", "success");
       } else if (result === "reschedule") {
         await reschedule(b); changed = true; break;
       } else if (result === "cancel") {
         const reason = await promptText("예약 취소", "취소 사유 (학생에게 표시됨)", { required: true });
         if (reason !== null) {
-          await post(`/api/bookings/${b.id}/cancel`, { reason, expected_slot_id: b.slot.id });
+          await saveBooking({ reason, expected_slot_id: b.slot.id }, b.id, "cancel");
           b.status = "cancelled"; changed = true;
           toast("예약을 취소했습니다.", "success");
         }
@@ -116,7 +116,7 @@ export async function showStaffSlot(root, slot, bookings, highlight = false, ref
       }
     } catch (e) {
       errorToast(e);
-      if (["booking_changed", "bad_transition", "slot_changed", "slot_full"].includes(e.code)) {
+      if (["booking_changed", "bad_transition", "slot_changed", "slot_full", "unknown_booking"].includes(e.code)) {
         changed = true; break;
       }
     }
@@ -239,9 +239,9 @@ async function reschedule(b) {
     } },
   ]);
   if (!r) return;
-  await post(`/api/bookings/${b.id}/reschedule`, {
+  await saveBooking({
     new_slot_id: r.slot, expected_slot_id: b.slot.id, expected_new_slot_revision: r.revision, reason: r.reason,
-  });
+  }, b.id, "reschedule");
   toast("기존 예약의 시간을 변경했습니다", "success");
 }
 

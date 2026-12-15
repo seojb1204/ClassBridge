@@ -1,10 +1,10 @@
 // 학생: 내 예약 목록 · 취소
 import { watchRefresh } from "../live-refresh.js";
 import { supportCounts } from "../support-counts.js";
-import { get, post } from "../api.js";
+import { get, post, saveBooking } from "../api.js";
 import { downloadConsultationIcs } from "../calendar-ics.js";
 import { bookingDeadline } from "../components/booking-deadline.js";
-import { selectNextAvailable } from "./student-booking.js";
+import { reportBookingCheck, selectNextAvailable } from "./student-booking.js";
 import { fmtDateTime, fmtDateTimeRange } from "../time.js";
 import { STATUS_LABEL, badge, busy, confirmAction, empty, errorToast, h, modal, mount, toast } from "../ui.js";
 
@@ -13,7 +13,10 @@ export async function render(root) {
   watchRefresh(root, () => draw(root));
 }
 
+let drawVersion = 0;
 async function draw(root) {
+  if (!root.isConnected) return;
+  const version = ++drawVersion;
   let list;
   const support = h("a", { class: "notice", href: "#/help/mine", hidden: true });
   // The appointments must remain available when the optional help counter is slow.
@@ -26,15 +29,17 @@ async function draw(root) {
   try {
     list = await get("/api/bookings/mine");
   } catch (error) {
+    if (!root.isConnected || version !== drawVersion) return;
     mount(root, h("h1", {}, "내 예약"), h("p", { class: "error-box", role: "alert" }, error.message),
       h("button", { class: "btn", onclick: () => draw(root) }, "다시 시도"));
     return;
   }
-  if (!root.isConnected) return;
+  if (!root.isConnected || version !== drawVersion) return;
   list.sort((a, b) => Number(b.status === "booked") - Number(a.status === "booked"));
   mount(root, h("div", { class: "page-head" }, h("h1", {}, "내 예약")),
     support,
     list.length ? h("div", { class: "cards" }, list.map((b) => item(root, b))) : h("div", {}, empty("예약 내역이 없습니다."), h("a", { class: "btn primary", href: "#/booking" }, "상담 예약하기")));
+  return list;
 }
 
 function item(root, b) {
@@ -42,9 +47,15 @@ function item(root, b) {
   cancelBtn.addEventListener("click", busy(cancelBtn, async () => {
     if (!(await confirmAction("예약 취소", `${fmtDateTime(b.slot.start_at)} 상담을 취소할까요?`, "취소하기", true))) return;
     try {
-      await post(`/api/bookings/${b.id}/cancel`, { expected_slot_id: b.slot.id });
+      await saveBooking({ expected_slot_id: b.slot.id }, b.id, "cancel");
       toast("예약을 취소했습니다.", "success");
-    } catch (e) { errorToast(e); }
+    } catch (e) {
+      if (e.code === "unknown_booking") {
+        reportBookingCheck(await draw(root), b.slot.id, b.id);
+        return;
+      }
+      errorToast(e);
+    }
     await draw(root);
   }));
   return h("div", { class: `card booking ${b.status}`, dataset: { bookingId: b.id } },
@@ -79,6 +90,7 @@ function describeUpdate(event) {
 }
 async function showUpdates(root, booking) {
   const events = await get(`/api/bookings/${booking.id}/updates`);
+  if (!root.isConnected || document.querySelector('#modal-root [role="dialog"]')) return;
   const seen = events.at(-1)?.id;
   await modal("예약 변경 내용", h("div", {},
     h("p", {}, `현재 일정: ${fmtDateTime(booking.slot.start_at)} · ${booking.slot.location || "장소 미정"}`),

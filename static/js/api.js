@@ -52,7 +52,7 @@ export async function api(path, { method = "GET", body, onHeaders, fileType } = 
     throw new ApiError(0, "network", "네트워크 오류입니다. 연결을 확인한 뒤 다시 시도하세요.");
   }
   if (changesData) clearCalendarCache();
-  if (res.status === 204) return null;
+  if (res.status === 204 && method !== "GET") return null;
   if (fileType && res.ok) {
     if (res.headers.get("Content-Type")?.split(";")[0] !== fileType) {
       throw new ApiError(res.status, "invalid_file", "파일 형식을 확인할 수 없습니다. 다시 시도해 주세요.");
@@ -67,12 +67,17 @@ export async function api(path, { method = "GET", body, onHeaders, fileType } = 
     }
   }
   let data = null;
-  try { data = await res.json(); } catch { /* 본문 없음 */ }
+  try { data = await res.json(); } catch { /* Invalid or interrupted JSON is never a success. */ }
   if (!res.ok) {
     if (session && session === csrfToken && (res.status === 401 || (res.status === 403 && data?.error === "csrf"))) {
       onInvalidSession?.(res.status === 401 ? "expired" : "changed");
     }
     throw new ApiError(res.status, data?.error || "error", data?.message || `요청 실패 (${res.status})`);
+  }
+  if (!data || typeof data !== "object") {
+    throw new ApiError(0, "invalid_response", changesData
+      ? "서버 응답을 확인할 수 없습니다. 같은 작업을 다시 하기 전에 최신 내역을 확인해 주세요."
+      : "서버 응답을 확인할 수 없습니다. 연결을 확인하고 다시 시도해 주세요.");
   }
   onHeaders?.(res.headers);
   return data;
@@ -83,6 +88,24 @@ export const post = (p, body = {}) => api(p, { method: "POST", body });
 export const put = (p, body = {}) => api(p, { method: "PUT", body });
 export const patch = (p, body = {}) => api(p, { method: "PATCH", body });
 export const del = (p) => api(p, { method: "DELETE" });
+
+// A portal, proxy or interrupted connection may return a 2xx without a
+// booking. Never retry a write automatically. Readers can reconcile by ID.
+export async function saveBooking(body, id = null, action = null) {
+  const path = id == null ? "/api/bookings" : `/api/bookings/${id}/${action}`;
+  const expectedSlot = body.new_slot_id ?? body.slot_id ?? body.expected_slot_id;
+  const expectedStatus = action === "cancel" ? "cancelled" : body.outcome ?? "booked";
+  try {
+    const result = await post(path, body);
+    if (Number.isSafeInteger(result?.id) && result.id > 0 && (id == null || result.id === id) &&
+        result.status === expectedStatus && Number.isSafeInteger(result.slot?.id) &&
+        (expectedSlot == null || result.slot.id === expectedSlot)) return result;
+  } catch (error) {
+    if (!(error instanceof ApiError) || (error.status !== 0 && error.status < 500)) throw error;
+  }
+  clearCalendarCache();
+  throw new ApiError(0, "unknown_booking", "예약 처리 결과를 확인할 수 없습니다. 다시 시도하기 전에 최신 예약 내역을 확인해 주세요.");
+}
 
 export async function saveExport(link, path, format = "xlsx") {
   if (link.hasAttribute("aria-busy")) return;

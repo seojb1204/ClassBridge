@@ -22,7 +22,10 @@ export function mount(root, ...nodes) {
     node !== null && node !== undefined && node !== false));
 }
 
+const currentToasts = new Map();
 export function toast(message, kind = "info") {
+  const key = kind + "\n" + message;
+  currentToasts.get(key)?.();
   const box = document.getElementById("toasts");
   const t = h("div", { class: `toast toast-${kind}`, role: kind === "error" ? "alert" : "status" }, message);
   t.tabIndex = 0;
@@ -31,6 +34,7 @@ export function toast(message, kind = "info") {
   let timer;
   const dismiss = () => {
     clearTimeout(timer);
+    currentToasts.delete(key);
     document.removeEventListener("pointerdown", dismiss);
     document.removeEventListener("keydown", dismiss);
     t.remove();
@@ -40,7 +44,8 @@ export function toast(message, kind = "info") {
     if (["Enter", " ", "Escape"].includes(event.key)) { event.preventDefault(); dismiss(); }
   });
   box.append(t);
-  if (kind === "success") {
+  currentToasts.set(key, dismiss);
+  if (kind !== "error") {
     document.addEventListener("pointerdown", dismiss, { once: true });
     document.addEventListener("keydown", dismiss, { once: true });
   }
