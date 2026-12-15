@@ -3,7 +3,8 @@ import { navIcon } from "./components/nav-icon.js";
 import { personalAlerts, pushButton } from "./push.js";
 import { initializePwa, installButton, isStandalone } from "./pwa.js";
 // 앱 시작점: 로그인 확인 → 메뉴 구성 → 라우터 시작
-import { ApiError, get, post, setCsrf } from "./api.js";
+import { ApiError, get } from "./api.js";
+import { bindSession, logout } from "./session.js";
 import { go, navItems, resolve, route } from "./router.js";
 import { can, feature, state } from "./state.js";
 import { h, mount } from "./ui.js";
@@ -150,12 +151,12 @@ function renderChrome() {
   const roleLabel = { student: "학생", professor: "교수자", admin: "관리자" }[state.me.role];
   nav.append(h("div", { class: "mobile-menu-account" },
     h("span", {}, `${state.me.name} · ${roleLabel}`),
-    h("button", { class: "btn small", onclick: async () => { await post("/auth/logout"); location.hash = ""; location.reload(); } }, "로그아웃")));
+    h("button", { class: "btn small", onclick: logout }, "로그아웃")));
   mount(document.getElementById("userbox"),
     support.helpLink("btn small desktop-help-link"),
       pushButton('desktop-help-link'),
     h("span", { class: "who" }, `${state.me.name} · ${roleLabel}`),
-    h("button", { class: "btn small", onclick: async () => { await post("/auth/logout"); location.hash = ""; location.reload(); } }, "로그아웃"));
+    h("button", { class: "btn small", onclick: logout }, "로그아웃"));
   if (["professor", "admin"].includes(state.me.role)) document.querySelector(".topbar").append(inboxBell());
   nav.addEventListener("click", (event) => {
     if (!event.target.closest("a")) return;
@@ -171,6 +172,7 @@ function renderChrome() {
   support.refreshCounts();
   window.addEventListener("hashchange", () => { nav.classList.remove("open"); renderMobileTabs(); support.rememberSource(); support.refreshCounts(); });
   window.addEventListener("focus", support.refreshCounts);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) support.refreshCounts(); });
 }
 
 async function start() {
@@ -182,18 +184,23 @@ async function start() {
     window.addEventListener("hashchange", () => location.reload());
     return;
   }
+  const reason = history.state?.signedOut;
+  if (reason) history.replaceState(null, "", location.href);
   try {
     state.me = await get("/api/me");
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       document.getElementById("mobile-tabs").hidden = true;
-      await login.render(view);
-      return;
+      try {
+        await login.render(view, reason);
+        return;
+      } catch (error) { e = error; }
     }
-    mount(view, h("p", { class: "error-box" }, e.message));
+    mount(view, h("p", { class: "error-box", role: "alert" }, e.message),
+      h("button", { class: "btn primary", onclick: () => location.reload() }, "다시 시도"));
     return;
   }
-  setCsrf(state.me.csrf_token);
+  bindSession(state.me);
   registerRoutes();
   renderChrome();
   window.addEventListener("hashchange", resolve);

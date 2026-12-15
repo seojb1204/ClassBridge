@@ -3,10 +3,15 @@ import { copySiteLink, siteQrButton } from "../components/site-share.js";
 import { get, post } from "../api.js";
 import { busy, errorToast, field, h, mount } from "../ui.js";
 
-export async function render(root) {
+export async function render(root, reason) {
   const cfg = await get("/api/auth/config");
   const survey = location.hash.match(/^#\/surveys\/take\/([1-9][0-9]{0,9})$/)?.[1];
   const parts = [h("h1", {}, "ClassBridge"), h("p", { class: "muted" }, "교수자와 학생을 위한 상담 예약")];
+  if (reason === "expired" || reason === "changed") {
+    parts.push(h("p", { class: "notice", role: "status" }, "로그인이 만료되었거나 계정 정보가 변경됐습니다. 다시 로그인해 주세요."));
+  } else if (reason === "other-tab") {
+    parts.push(h("p", { class: "notice", role: "status" }, "다른 탭에서 로그아웃했습니다."));
+  }
   if (survey) parts.push(h("p", { class: "notice" }, "이 설문은 로그인 후 참여할 수 있습니다. 로그인하면 해당 설문이 바로 열립니다."));
   const remember = h("input", { type: "checkbox", name: "remember" });
   if (cfg.google || cfg.dev_login) parts.push(h("label", {}, remember, " 이 기기에서 30일간 로그인 유지"));

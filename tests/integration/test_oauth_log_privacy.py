@@ -5,7 +5,7 @@ import pytest
 
 from app.core.errors import Unauthorized
 from app.core.middleware import AnonymousAccessLogFilter
-from app.infra.google_oauth import verify_with_google
+from app.infra.google_oauth import ProviderUnavailable, verify_with_google
 from tests.conftest import make_settings
 
 
@@ -28,3 +28,31 @@ def test_token_error_log_uses_fixed_categories(monkeypatch, caplog, error, expec
                            'PRIVATE-code', 'PRIVATE-nonce')
     assert f'category={expected}' in caplog.text
     assert 'SECRET' not in caplog.text and 'PRIVATE' not in caplog.text
+
+
+@pytest.mark.parametrize("case", ["timeout", "server", "not_json", "not_dict", "wrong_type", "certs"])
+def test_exchange_failure_does_not_expose_provider_response(monkeypatch, caplog, case):
+    from google.auth.exceptions import TransportError
+    from google.oauth2 import id_token
+
+    def response(*args, **kwargs):
+        if case == "timeout":
+            raise httpx.ReadTimeout("PRIVATE")
+        if case == "server":
+            return httpx.Response(503, text="PRIVATE")
+        if case == "not_json":
+            return httpx.Response(200, text="PRIVATE")
+        if case == "not_dict":
+            return httpx.Response(200, json=["PRIVATE"])
+        return httpx.Response(200, json={"id_token": "PRIVATE" if case == "certs" else 1})
+
+    def verify(*args):
+        assert case == "certs"
+        raise TransportError("PRIVATE")
+
+    monkeypatch.setattr(httpx, "post", response)
+    monkeypatch.setattr(id_token, "verify_oauth2_token", verify)
+    expected = ProviderUnavailable if case in ("timeout", "server", "certs") else Unauthorized
+    with pytest.raises(expected) as error:
+        verify_with_google(make_settings("sqlite://"), "PRIVATE-code", "PRIVATE-nonce")
+    assert "PRIVATE" not in caplog.text + str(error.value)

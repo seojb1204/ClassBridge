@@ -139,3 +139,31 @@ def test_exchange_failure_offers_fresh_login_without_token_leak(tmp_path):
     assert 'private-code' not in response.text and 'secret provider' not in response.text
     assert response.headers['cache-control'] == 'no-store'
     assert client.get('/api/me').status_code == 401
+
+
+@pytest.mark.parametrize("failure", ["cancel", "unavailable", "different_state", "expired"])
+def test_retry_login_uses_only_valid_signed_context(tmp_path, failure):
+    from app.infra.google_oauth import ProviderUnavailable
+
+    def verify(*args):
+        assert failure == "unavailable"
+        raise ProviderUnavailable("private-provider-detail")
+
+    c = TestClient(_app(tmp_path, verify), follow_redirects=False)
+    start = c.get("/auth/google/login?survey=42&remember=true")
+    state = parse_qs(urlparse(start.headers["location"]).query)["state"][0]
+    if failure == "expired":
+        c.cookies.clear()
+    r = c.get("/auth/google/callback", params={
+        "state": "다른 요청" if failure == "different_state" else state,
+        "code": "" if failure == "cancel" else "secret-code", "survey": "999", "remember": "false",
+    })
+    assert r.status_code == (503 if failure == "unavailable" else 401)
+    assert "Google 로그인 다시 시작" in r.text and r.headers["referrer-policy"] == "no-referrer"
+    assert all(s not in r.text for s in ("999", state, "secret-code", "private-provider-detail"))
+    if failure in ("expired", "different_state"):
+        assert 'href="/auth/google/login"' in r.text
+    else:
+        assert 'href="/auth/google/login?survey=42&amp;remember=true"' in r.text
+        assert "cb_oauth" not in c.cookies
+    assert c.get("/api/me").status_code == 401

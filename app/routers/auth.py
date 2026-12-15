@@ -1,9 +1,11 @@
 """로그인/로그아웃 및 현재 사용자 정보."""
 from __future__ import annotations
 
+import math
 import re
 import secrets
 from html import escape
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
@@ -19,10 +21,10 @@ from app.core.auth import (
     require_login,
     set_session_cookie,
 )
-from app.core.errors import NotFound, Unauthorized
+from app.core.errors import Conflict, Forbidden, NotFound, Unauthorized
 from app.core.identity import VerifiedIdentity
 from app.core.permissions import permissions_for
-from app.db import get_db
+from app.db import get_db, utcnow
 from app.infra import google_oauth
 from app.public_notice import NOTICE_VERSION, render_notice
 from app.schemas.users import DevLoginIn, MeOut
@@ -59,33 +61,51 @@ def google_login(request: Request, survey: str = "", remember: bool = False):
     return resp
 
 
+def _retry_login(message: str, data: dict | None = None, status: int = 401) -> HTMLResponse:
+    # Preserve only options from the signed login attempt. Never reuse a code.
+    params = {}
+    if data and re.fullmatch(r"[1-9][0-9]{0,9}", data.get("survey", "")):
+        params["survey"] = data["survey"]
+    if data and data.get("remember") is True:
+        params["remember"] = "true"
+    target = "/auth/google/login" + ("?" + urlencode(params) if params else "")
+    resp = HTMLResponse(
+        '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<title>로그인 다시 시도 · ClassBridge</title></head><body><main>'
+        '<h1>Google 로그인을 완료하지 못했습니다</h1>'
+        f'<p>{escape(message)}</p>'
+        f'<p><a href="{escape(target, quote=True)}">Google 로그인 다시 시작</a></p>'
+        '<p><a href="/">ClassBridge 홈으로</a></p></main></body></html>',
+        status_code=status, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+    if data is not None:  # Do not delete a newer request's cookie on state mismatch.
+        resp.delete_cookie(OAUTH_COOKIE, path="/auth")
+    return resp
+
+
 @router.get("/auth/google/callback", include_in_schema=False)
 def google_callback(request: Request, code: str = "", state: str = "", db: Session = Depends(get_db)):
     s = request.app.state.settings
     try:
         data = _signer(request).loads(request.cookies.get(OAUTH_COOKIE, ""), max_age=600)
-    except BadSignature as exc:
-        raise Unauthorized("로그인 요청이 만료되었습니다. 다시 시도하세요") from exc
-    if not code or not secrets.compare_digest(state, data.get("state", "")):
-        raise Unauthorized("state 불일치")
+    except BadSignature:
+        return _retry_login("로그인 요청이 만료되었습니다. 다시 시작해 주세요.")
+    if not state.isascii() or not secrets.compare_digest(state, data.get("state", "")):
+        return _retry_login("로그인 요청을 확인할 수 없습니다. 가장 최근에 연 탭에서 다시 시도해 주세요.")
+    if not code:
+        return _retry_login("계정 선택이 완료되지 않았습니다. 아래에서 다시 시작할 수 있습니다.", data)
     verifier = request.app.state.identity_verifier
     try:
         ident = verifier(s, code, data["nonce"])
+    except google_oauth.ProviderUnavailable:
+        return _retry_login("Google에 연결할 수 없습니다. 잠시 후 다시 시작해 주세요.", data, 503)
     except Unauthorized:
-        # Do not refresh/reuse a one-time authorization code after failure.
-        resp = HTMLResponse(
-            '<!doctype html><html lang="ko"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>로그인 다시 시도 · ClassBridge</title></head><body>'
-            '<h1>Google 로그인을 완료하지 못했습니다</h1>'
-            '<p>로그인 링크가 만료되었거나 이미 사용되었을 수 있습니다. '
-            '이 화면을 새로고침하지 말고 아래 버튼으로 다시 시작해 주세요.</p>'
-            '<p><a href="/auth/google/login">Google 로그인 다시 시작</a></p>'
-            '<p><a href="/">ClassBridge 홈으로</a></p></body></html>', status_code=401,
-        )
-        resp.delete_cookie(OAUTH_COOKIE, path="/auth")
-        return resp
-    user = user_service.login_or_register(db, s, ident)
+        return _retry_login("로그인 링크가 만료되었거나 이미 사용되었을 수 있습니다. 다시 시작해 주세요.", data)
+    try:
+        user = user_service.login_or_register(db, s, ident)
+    except (Forbidden, Conflict) as exc:
+        return _retry_login(exc.message, data, exc.status_code)
     survey = data.get("survey", "")
     target = f"/#/surveys/take/{survey}" if re.fullmatch(r"[1-9][0-9]{0,9}", survey) else "/"
     # Commit the login cookies in a document before starting a fresh navigation.
@@ -137,6 +157,7 @@ def me(request: Request, principal: Principal = Depends(require_login)):
     return MeOut(
         id=u.id, email=u.email, name=u.name, role=u.role,
         permissions=permissions_for(u.role), csrf_token=principal.session.csrf_token,
+        session_remaining_seconds=max(0, math.ceil((principal.session.expires_at - utcnow()).total_seconds())),
         features={"surveys": s.feature_surveys, "suggestions": s.feature_suggestions, "ai": s.ai_mode},
     )
 

@@ -1,5 +1,6 @@
 // 서버 API 통신. CSRF 토큰을 모든 변경 요청에 붙인다.
 let csrfToken = "";
+let onInvalidSession = null;
 // Calendar-only, in-memory cache. Never persist student data to browser storage.
 const calendarCache = new Map();
 let calendarEpoch = 0;
@@ -22,7 +23,11 @@ export function calendarGet(path) {
   return entry.promise;
 }
 
-export function setCsrf(token) { clearCalendarCache(); csrfToken = token || ""; }
+export function setCsrf(token, onInvalid = null) {
+  clearCalendarCache();
+  csrfToken = token || "";
+  onInvalidSession = onInvalid;
+}
 
 export class ApiError extends Error {
   constructor(status, code, message) {
@@ -36,7 +41,8 @@ export async function api(path, { method = "GET", body } = {}) {
   if (method !== "GET") clearCalendarCache();
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  if (method !== "GET") headers["X-CSRF-Token"] = csrfToken;
+  const session = csrfToken;
+  if (session && (path.startsWith("/api/") || path === "/auth/logout")) headers["X-CSRF-Token"] = session;
   let res;
   try {
     res = await fetch(path, { method, headers, credentials: "same-origin",
@@ -49,6 +55,9 @@ export async function api(path, { method = "GET", body } = {}) {
   let data = null;
   try { data = await res.json(); } catch { /* 본문 없음 */ }
   if (!res.ok) {
+    if (session && session === csrfToken && (res.status === 401 || (res.status === 403 && data?.error === "csrf"))) {
+      onInvalidSession?.(res.status === 401 ? "expired" : "changed");
+    }
     throw new ApiError(res.status, data?.error || "error", data?.message || `요청 실패 (${res.status})`);
   }
   return data;

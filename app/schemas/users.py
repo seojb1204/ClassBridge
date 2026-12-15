@@ -27,6 +27,7 @@ class MeOut(BaseModel):
     role: Role
     permissions: list[str]
     csrf_token: str
+    session_remaining_seconds: int
     features: dict[str, bool | str]
 
 

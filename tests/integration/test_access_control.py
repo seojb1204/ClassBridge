@@ -139,6 +139,15 @@ def test_csrf_required_for_mutations(clients):
     assert s.post("/api/suggestions", json={"category": "other", "content": "x"}).status_code == 201
 
 
+def test_authenticated_read_from_stale_tab_never_returns_another_accounts_data(clients):
+    first, other = clients["s1"], clients["s2"]
+    response = other.get("/api/me", headers={"X-CSRF-Token": first.me["csrf_token"]})
+    assert response.status_code == 403 and response.json()["error"] == "csrf"
+    assert other.me["email"] not in response.text and other.me["csrf_token"] not in response.text
+    other.headers.pop("X-CSRF-Token")
+    assert other.get("/api/me").json()["id"] == other.me["id"]
+
+
 def test_security_headers(clients):
     r = clients["s1"].get("/api/me")
     assert r.headers["X-Frame-Options"] == "DENY"

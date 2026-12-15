@@ -103,10 +103,13 @@ def get_principal(request: Request, db: Session = Depends(get_db)) -> Principal:
     settings = request.app.state.settings
     if settings.staging_mode and user.email.lower() not in settings.staging_allowed_emails:
         raise Unauthorized("테스트 환경에 접근할 수 없는 계정입니다")
-    if request.method not in SAFE_METHODS:
-        sent = request.headers.get(CSRF_HEADER, "")
-        if not sent or not hmac.compare_digest(sent, sess.csrf_token):
-            raise Forbidden("CSRF 토큰이 올바르지 않습니다", code="csrf")
+    # A signed-in tab also supplies its token on reads. If another tab
+    # switches accounts, don't return the new user's data to the stale UI.
+    # Direct navigation and downloads still work without a token on GET.
+    sent = request.headers.get(CSRF_HEADER)
+    if request.method not in SAFE_METHODS or sent is not None:
+        if not sent or not sent.isascii() or not hmac.compare_digest(sent, sess.csrf_token):
+            raise Forbidden("로그인 정보가 변경되었습니다. 다시 접속해 주세요", code="csrf")
     return Principal(user=user, session=sess)
 
 
