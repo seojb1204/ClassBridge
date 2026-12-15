@@ -348,9 +348,18 @@ def test_pwa_install_guide_all_bookings_and_private_offline(server, browser):
     assert prof.page.locator("input[type=date]").count() == 0
     assert prof.page.evaluate("document.documentElement.scrollWidth") <= MOBILE["width"] + 1
     prof.shot("mobile_pwa_bookings")
-    prof.page.evaluate("navigator.serviceWorker.ready")
+    prof.page.evaluate("""() => Promise.race([(async () => {
+      const sw = navigator.serviceWorker;
+      const registration = await sw.ready;
+      if (!sw.controller) await new Promise(resolve => sw.addEventListener('controllerchange', resolve, {once:true}));
+      const active = registration.active;
+      if (active.state !== 'activated') {
+        await new Promise(resolve => active.addEventListener('statechange', resolve, {once:true}));
+      }
+    })(), new Promise((_,reject) => setTimeout(() => reject(Error("offline notice activation timed out")), 10000))])""")
     prof.page.reload()
     prof.page.wait_for_selector('body[data-ready="/bookings"]')
+    assert prof.page.evaluate("navigator.serviceWorker.controller?.state") == "activated"
     cached = prof.page.evaluate("""async () => {
       const result = [];
       for (const key of await caches.keys()) {
@@ -464,9 +473,7 @@ class Session:
         self.ctx.close()
 
 
-SLOT_DAY = today_kst(utcnow()) + timedelta(days=2)
-while SLOT_DAY.weekday() >= 5:
-    SLOT_DAY += timedelta(days=1)
+SLOT_DAY = future_day()
 
 
 def _create_slots_via_ui(s: Session, start="10:00", end="11:00", kind="individual", cap=None, duration=30):
@@ -488,20 +495,17 @@ def _create_slots_via_ui(s: Session, start="10:00", end="11:00", kind="individua
     s.page.locator(".week-grid, .daily").wait_for()
 
 
-def _find_slot(s: Session, mobile=False):
-    """학생 화면에서 SLOT_DAY의 예약 가능 슬롯을 찾는다 (필요 시 다음 주로 이동)."""
-    for _ in range(2):
-        if mobile:
-            chip = s.page.locator(".chip").filter(has=s.page.locator(f"strong:text-is('{SLOT_DAY.day:02d}')"))
-            if chip.count():
-                chip.first.click()
-                s.page.wait_for_timeout(300)
-        loc = s.page.locator(".slot.open")
-        if loc.count():
-            return loc.first
-        s.page.click("button[aria-label='다음 주']")
-        s.page.wait_for_timeout(400)
-    raise AssertionError("예약 가능한 슬롯을 찾지 못함")
+def _case_slot(base, browser, hour):
+    """Give each focused test a real slot independent of other test results."""
+    from tests.e2e.quality_helpers import request
+    prof = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
+    try:
+        return request(prof, "POST", "/api/slots", {
+            "start_date": str(SLOT_DAY), "start_time": f"{hour:02}:00", "end_time": f"{hour:02}:30",
+            "duration_minutes": 30,
+        })["slot_ids"][0]
+    finally:
+        prof.close()
 
 
 def test_student_booking_flow_pc(server, browser):
@@ -517,7 +521,7 @@ def test_student_booking_flow_pc(server, browser):
     st = Session(browser, base, "student1@test.ac.kr", PC)
     st.go("/booking")
     assert st.page.locator(".week-grid").is_visible()
-    slot = _find_slot(st)
+    slot = st.page.locator(".slot.open").filter(has_text="10:00").first
     st.shot("pc_02_student_calendar")
     slot.click()
     st.page.fill(".modal input[placeholder='학생 이름']", "김테스트")
@@ -597,9 +601,10 @@ def test_week_calendar_time_scale_is_stable_across_durations(server, browser):
 
 def test_double_click_creates_single_booking(server, browser):
     base, _ = server
+    slot = _case_slot(base, browser, 16)
     st = Session(browser, base, "student2@test.ac.kr", PC)
     st.go("/booking")
-    _find_slot(st).click()
+    st.page.locator(f'.slot.open[data-slot-id="{slot}"]').click()
     btn = st.page.locator(".modal button:text-is('예약하기')")
     btn.evaluate("(el) => { el.click(); el.click(); }")  # rapid duplicate is ignored during pending
     st.toast("예약이 완료")
@@ -609,11 +614,16 @@ def test_double_click_creates_single_booking(server, browser):
 
 
 def test_professor_completes_consultation(server, browser):
+    from tests.e2e.quality_helpers import request
     base, db = server
+    slot = _case_slot(base, browser, 17)
+    student = Session(browser, base, "complete@example.test", PC)
+    bid = request(student, "POST", "/api/bookings", {"slot_id": slot})["id"]
+    student.close()
     prof = Session(browser, base, "prof@test.ac.kr", PC)
     prof.go("/bookings")
     prof.page.get_by_role("button", name="예약 목록").click()
-    row = prof.page.locator("tr:has-text('student2@test.ac.kr')")
+    row = prof.page.locator(f"tr[data-booking-id='{bid}']")
     row.wait_for(state="visible")
     assert row.count() == 1
     # Keep the manual-completion fixture in today's list even just after KST
@@ -623,20 +633,17 @@ def test_professor_completes_consultation(server, browser):
     day_start = datetime.combine(today_kst(now), daytime.min, tzinfo=KST).astimezone(now.tzinfo)
     past = max(now - timedelta(minutes=30), day_start).replace(tzinfo=None).isoformat(" ", timespec="microseconds")
     with sqlite3.connect(db) as c:
-        bid = c.execute("select b.id from bookings b join users u on u.id=b.student_id "
-                        "where u.email='student2@test.ac.kr' and b.status='booked'").fetchone()[0]
         c.execute("update slots set start_at=?, end_at=? where id=(select slot_id from bookings where id=?)",
                   (past, (now + timedelta(minutes=5)).replace(tzinfo=None).isoformat(" ", timespec="microseconds"), bid))
     prof.go("/bookings")
     prof.page.get_by_label("예약 상태", exact=True).select_option("")  # 전체 상태
-    prof.page.wait_for_timeout(400)
-    prof.page.locator(f"tr[data-booking-id='{bid}']").get_by_role("button", name="예약·상담 상세").click()
+    prof.page.locator('.roster-results[aria-busy="true"]').wait_for(state="hidden")
+    row.get_by_role("button", name="예약·상담 상세").click()
     prof.page.get_by_role("button", name="상담 완료", exact=True).click()
     prof.toast("상담 결과를 저장")
     prof.page.get_by_role("dialog").get_by_role("button", name="닫기", exact=True).click()
     prof.page.get_by_label("예약 상태", exact=True).select_option("")
-    prof.page.wait_for_timeout(400)
-    assert prof.page.locator(f"tr[data-booking-id='{bid}'] .badge.completed").count() == 1
+    row.locator(".badge.completed").wait_for()
     prof.shot("pc_05_prof_bookings")
     prof.close()
 
@@ -776,24 +783,25 @@ def test_suggestion_flow(server, browser):
 
 def test_mobile_student_flow(server, browser):
     base, _ = server
+    sid = _case_slot(base, browser, 18)
     st = Session(browser, base, "mobile1@test.ac.kr", MOBILE)
     st.go("/booking")
     assert st.page.get_by_role("button", name="목록형", exact=True).get_attribute("aria-pressed") == "true"
     st.page.locator(".day-chips").wait_for()
     assert st.page.locator(".day-chips").is_visible()
-    slot = _find_slot(st, mobile=True)
+    slot = st.page.locator(f'.slot.open[data-slot-id="{sid}"]')
+    slot.wait_for()
     st.page.get_by_role("button", name="달력형", exact=True).click()
     st.page.locator(".week-grid").wait_for(state="visible")
     assert st.page.locator(".week-grid .day-head").count() == 5
     assert st.page.locator(".week-grid .slot.open").count() > 0
     st.page.get_by_role("button", name="목록형", exact=True).click()
     st.page.locator(".daily > .cards").wait_for(state="visible")
-    slot = _find_slot(st, mobile=True)
     st.shot("mobile_01_daily")
     slot.click()
     st.page.keyboard.press("Escape")
-    assert st.page.locator(".modal").count() == 0
-    _find_slot(st, mobile=True).click()
+    st.page.locator(".modal").wait_for(state="hidden")
+    slot.click()
     st.page.click(".modal button:text-is('예약하기')")
     st.toast("예약이 완료")
     st.page.wait_for_selector(".card.slot.mine")
