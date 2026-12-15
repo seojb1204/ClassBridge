@@ -41,7 +41,7 @@ export function toast(message, kind = "info") {
 export function errorToast(e) { toast(e?.message || String(e), "error"); }
 
 // window.confirm 대신 자체 모달 (브라우저 차단 대화상자 회피)
-export function modal(title, body, actions, { closeOnBack = false, beforeClose = () => true } = {}) {
+export function modal(title, body, actions, { closeOnBack = false, beforeClose = () => true, focusDialog = false } = {}) {
   return new Promise((resolve) => {
     const root = document.getElementById("modal-root");
     const returnFocus = document.activeElement;
@@ -94,7 +94,7 @@ export function modal(title, body, actions, { closeOnBack = false, beforeClose =
       const els = focusables();
       if (!els.length) { event.preventDefault(); box.focus(); return; }
       const first = els[0], last = els[els.length - 1];
-      if (event.shiftKey && (document.activeElement === first || !box.contains(document.activeElement))) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === box || !box.contains(document.activeElement))) {
         event.preventDefault(); last.focus();
       } else if (!event.shiftKey && (document.activeElement === last || !box.contains(document.activeElement))) {
         event.preventDefault(); first.focus();
@@ -135,7 +135,7 @@ export function modal(title, body, actions, { closeOnBack = false, beforeClose =
     }
     document.addEventListener("keydown", handleKeys);
     window.addEventListener("hashchange", handleNavigation);
-    (focusables()[0] || box).focus({ preventScroll: true });
+    (focusDialog ? box : focusables()[0] || box).focus({ preventScroll: true });
   });
 }
 

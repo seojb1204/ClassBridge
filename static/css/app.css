@@ -852,3 +852,57 @@ body:has(.registration-sheet) { overflow: hidden; }
   .registration-sheet::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 4px;
     background: var(--line); margin: 0 auto 10px; }
 }
+
+/* Student decisions stay visible while a long slot description or form scrolls. */
+.modal:has(.student-booking-form) {
+  display: flex; flex-direction: column; max-height: calc(100dvh - 32px);
+  overflow: hidden; padding: 20px; outline: none;
+}
+.modal:has(.student-booking-form) > .modal-body {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px; margin: -4px;
+}
+.modal:has(.student-booking-form) > :is(h2, .modal-actions) { flex: none; }
+.modal:has(.student-booking-form) .modal-actions { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
+.student-booking-form { word-break: keep-all; overflow-wrap: anywhere; line-height: 1.5; }
+.student-booking-form p { margin: 3px 0; }
+.student-booking-form .booking-location { font-size: .95rem; color: var(--primary); }
+.student-booking-fields { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.student-booking-fields .field { grid-column: span 2; gap: 3px; margin: 0; }
+.student-booking-fields .field:nth-child(-n+2) { grid-column: span 3; }
+.student-booking-fields .field:has(textarea), .student-booking-fields .privacy-hint { grid-column: 1 / -1; }
+.student-booking-fields .privacy-hint { font-size: .85rem; margin: 0; }
+.student-booking-fields :is(input, select, textarea) { min-width: 0; width: 100%; padding: 7px 8px; font-size: 1rem; line-height: 1.45; }
+.student-booking-fields select { padding-inline: 4px; }
+.booking-confirmed, .booking-deadline { display: flex; align-items: baseline; gap: .15rem .6rem; flex-wrap: wrap; }
+.booking-confirmed { justify-content: space-between; }
+.booking-deadline { color: var(--mine); font-size: .9rem; font-variant-numeric: tabular-nums; }
+.booking-deadline.closed { color: var(--danger); }
+.booking-deadline span { color: var(--text); flex-basis: 100%; }
+.notice.booking-active { background: var(--mine-weak); border-color: var(--mine); word-break: keep-all; }
+.booking-active:focus { outline: none; }
+.booking-draft { display: flex; align-items: center; gap: 12px; font-size: .9rem; word-break: keep-all; }
+.booking-draft .btn { flex-shrink: 0; min-height: 44px; }
+.booking-draft:focus { outline: none; }
+.booking .booking-deadline { padding: 8px 12px; background: var(--mine-weak); border-radius: 4px; }
+.booking .booking-deadline.closed { background: var(--danger-weak); }
+.booking .badge { width: fit-content; }
+.note-comparison, .card.booking { overflow-wrap: anywhere; }
+.refresh-status .btn { margin-top: 8px; }
+@media (max-width: 720px) {
+  .backdrop:has(.student-booking-form) { padding: 8px; }
+  .modal:has(.student-booking-form) { padding: 14px; max-height: calc(100dvh - 16px); }
+  .modal:has(.student-booking-form) > h2 { margin-bottom: 8px; font-size: 1.15rem; }
+  .modal:has(.student-booking-form) .modal-actions .primary { flex: 1; }
+  .student-booking-fields { gap: 8px; }
+  .student-booking-fields .label, .student-booking-form .muted { font-size: .875rem; }
+  .booking-active .booking-deadline { font-size: .82rem; }
+  .booking-active .booking-confirmed { margin-bottom: 3px; }
+  .booking-active span { font-size: .85rem; }
+  .actions.student-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  .student-actions .btn:first-child { grid-column: 1 / -1; }
+  .student-actions .btn { padding-inline: 6px; }
+}
+@media (max-width: 350px) {
+  .student-booking-fields .field:has(select) { grid-column: span 3; }
+  .student-booking-fields .field:has(select):nth-child(5) { grid-column: 1 / -1; }
+}

@@ -2,6 +2,8 @@
 import { watchRefresh } from "../live-refresh.js";
 import { get, post } from "../api.js";
 import { downloadConsultationIcs } from "../calendar-ics.js";
+import { bookingDeadline } from "../components/booking-deadline.js";
+import { selectNextAvailable } from "./student-booking.js";
 import { fmtDateTime, fmtDateTimeRange } from "../time.js";
 import { STATUS_LABEL, badge, busy, confirmAction, empty, errorToast, h, modal, mount, toast } from "../ui.js";
 
@@ -11,7 +13,16 @@ export async function render(root) {
 }
 
 async function draw(root) {
-  const [list, counts] = await Promise.all([get("/api/bookings/mine"), get("/api/support/counts").catch(() => ({mine: 0}))]);
+  let list, counts;
+  try {
+    [list, counts] = await Promise.all([get("/api/bookings/mine"), get("/api/support/counts").catch(() => ({mine: 0}))]);
+  } catch (error) {
+    mount(root, h("h1", {}, "내 예약"), h("p", { class: "error-box", role: "alert" }, error.message),
+      h("button", { class: "btn", onclick: () => draw(root) }, "다시 시도"));
+    return;
+  }
+  if (!root.isConnected) return;
+  list.sort((a, b) => Number(b.status === "booked") - Number(a.status === "booked"));
   mount(root, h("div", { class: "page-head" }, h("h1", {}, "내 예약")),
     counts.mine ? h("a", { class: "notice", href: "#/help/mine" }, `문의 답변·상태 변경 ${counts.mine}건 확인하기`) : null,
     list.length ? h("div", { class: "cards" }, list.map((b) => item(root, b))) : h("div", {}, empty("예약 내역이 없습니다."), h("a", { class: "btn primary", href: "#/booking" }, "상담 예약하기")));
@@ -25,7 +36,7 @@ function item(root, b) {
       await post(`/api/bookings/${b.id}/cancel`, { expected_slot_id: b.slot.id });
       toast("예약을 취소했습니다.", "success");
     } catch (e) { errorToast(e); }
-    await render(root);
+    await draw(root);
   }));
   return h("div", { class: `card booking ${b.status}`, dataset: { bookingId: b.id } },
     h("div", { class: "row" }, h("strong", {}, fmtDateTimeRange(b.slot.start_at, b.slot.end_at)), badge(b.status === "cancelled" && b.cancel_reason === "예약 변경" ? "변경 전 기록" : STATUS_LABEL[b.status], b.status)),
@@ -34,15 +45,17 @@ function item(root, b) {
     h("p", { class: "muted" },
       `${({career: "진로", employment: "취업", academics: "학업", campus: "학교생활", other: "기타"})[b.consultation_type] || "기타"}` +
       ` · ${b.consultation_mode === "online" ? "온라인" : "대면"}`),
+    bookingDeadline(b),
     b.unread_update ? badge(b.status === "cancelled" ? "취소됨 · 미확인" : "변경됨 · 미확인", "new") : null,
     b.latest_update_id ? h("button", { class: "btn", onclick: () => showUpdates(root, b).catch(errorToast) }, "변경 내용 확인") : null,
     b.slot.note ? h("p", { class: "muted" }, `상담 안내: ${b.slot.note}`) : null,
     b.topic ? h("p", {}, b.topic) : null,
     b.cancel_reason ? h("p", { class: "muted" }, b.cancel_reason === "예약 변경"
       ? "이전 방식으로 변경된 예약의 과거 기록입니다." : `취소 사유: ${b.cancel_reason}`) : null,
-    b.status === "booked" ? h("div", { class: "actions" },
-      h("a", { class: "btn primary", href: "#/booking" }, "취소 없이 시간 변경"),
-      h("button", { class: "btn", onclick: () => downloadConsultationIcs(b) }, "내 달력에 추가"), cancelBtn) : null);
+    b.status === "booked" ? h("div", { class: "actions student-actions" },
+      b.can_change === false ? null : h("a", { class: "btn primary", href: "#/booking", onclick: selectNextAvailable }, "취소 없이 시간 변경"),
+      h("button", { class: "btn", onclick: () => downloadConsultationIcs(b) }, "내 달력에 추가"),
+      b.can_change === false ? null : cancelBtn) : null);
 }
 
 

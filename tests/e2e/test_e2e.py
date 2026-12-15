@@ -20,7 +20,7 @@ import pytest
 
 from app.db import utcnow
 from app.timeutil import KST, today_kst
-from tests.conftest import local_server_env
+from tests.conftest import future_day, local_server_env
 
 pytestmark = pytest.mark.skipif(not os.getenv("RUN_E2E"), reason="RUN_E2E 미설정")
 ROOT = Path(__file__).resolve().parents[2]
@@ -72,7 +72,7 @@ def test_live_booking_refresh_preserves_dialog_and_stops_after_navigation(server
     base, _ = server
     s = Session(browser, base, "live-refresh@test.ac.kr", MOBILE, service_workers="block")
     page = s.page
-    day = (today_kst(utcnow()) + timedelta(days=1)).isoformat()
+    day = future_day(1).isoformat()
     slot = {"id": 99001, "start_at": f"{day}T10:00:00+09:00", "end_at": f"{day}T10:30:00+09:00",
             "kind": "individual", "capacity": 1, "remaining": 1, "status": "open", "bookable": True,
             "mine": False, "location": "m205", "note": "", "reason": ""}
@@ -83,6 +83,8 @@ def test_live_booking_refresh_preserves_dialog_and_stops_after_navigation(server
         route.fulfill(json=[slot])
 
     page.route("**/api/slots?*", slots)
+    page.route("**/api/slots/available-days", lambda route: route.fulfill(
+        json=[{"date": day, "count": 1}] if slot["bookable"] else []))
     page.clock.install()
     page.reload()
     s.go("/booking")
@@ -136,7 +138,8 @@ def test_staff_today_and_actionable_notification_error(server, browser):
 
 def test_mobile_day_selection_scroll_notice_order_and_student_no_export(server, browser):
     base, _ = server
-    days = [(today_kst(utcnow()) + timedelta(days=i)).isoformat() for i in (1, 2)]
+    first = future_day(1)
+    days = [first.isoformat(), future_day((first - today_kst(utcnow())).days + 1).isoformat()]
     slots = [{"id": 9500 + d * 10 + i, "start_at": f"{day}T{10 + i:02d}:00:00+09:00",
               "end_at": f"{day}T{10 + i:02d}:30:00+09:00", "kind": "individual", "capacity": 1,
               "remaining": 1, "status": "open", "bookable": True, "mine": False,
