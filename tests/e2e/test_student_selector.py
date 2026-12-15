@@ -1,6 +1,7 @@
 """Faculty registration and data exports must use the selected account."""
 import csv
 import os
+from datetime import date
 
 import pytest
 from playwright.sync_api import expect
@@ -122,7 +123,8 @@ def test_export_uses_only_confirmed_account_and_never_downloads_an_unfiltered_fi
     assert len(files) == 1
     panel.get_by_role("button", name="최근 7일").click()
     dates = panel.locator("input[type=date]")
-    assert dates.evaluate_all("dates => dates[1].valueAsNumber - dates[0].valueAsNumber") == 6 * 86400000
+    start, end = (date.fromisoformat(value) for value in dates.evaluate_all("els => els.map(el => el.value)"))
+    assert (end - start).days == 6
     p.route("**/api/exports/consultations?*", lambda r: r.fulfill(status=400, json={
         "error": "bad_request", "message": "최대 2,000건까지 내보낼 수 있습니다.",
     }), times=1)

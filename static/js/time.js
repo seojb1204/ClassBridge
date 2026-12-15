@@ -18,6 +18,14 @@ export const fmtDate = (isoDate) => fmt({ month: "long", day: "numeric", weekday
 
 export function todayKst() { return kstParts(new Date().toISOString()).date; }
 
+// The date control can be a plain text field (including in Windows WebKit).
+// Use civil days, independent of local DST, and reject normalized overflows.
+export function isoDayNumber(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000")) return NaN;
+  const ms = Date.parse(value + "T00:00:00Z");
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === value ? ms / 86400000 : NaN;
+}
+
 export function addDays(isoDate, n) {
   const d = new Date(`${isoDate}T12:00:00+09:00`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -39,7 +47,9 @@ export function kstInputToIso(localValue) {
   if (!localValue) return null;
   // Browsers can return HH:mm or HH:mm:ss, including fractional seconds.
   const instant = new Date(`${localValue}+09:00`);
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(localValue) || !Number.isFinite(instant.getTime())) {
+  if (!Number.isFinite(isoDayNumber(localValue.slice(0, 10))) ||
+      !/^.{10}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?$/.test(localValue) ||
+      !Number.isFinite(instant.getTime())) {
     throw new Error("날짜와 한국 시간을 확인해 주세요.");
   }
   return instant.toISOString();

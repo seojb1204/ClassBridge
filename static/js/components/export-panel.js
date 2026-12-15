@@ -1,7 +1,7 @@
 import { saveExport } from "../api.js";
 import { can } from "../state.js";
 import { h, field, mount } from "../ui.js";
-import { addDays, todayKst } from "../time.js";
+import { addDays, isoDayNumber, todayKst } from "../time.js";
 import { studentLookup } from "./student-lookup.js";
 
 export function exportPanel(staff = false) {
@@ -32,7 +32,7 @@ export function exportPanel(staff = false) {
     class: format === "xlsx" ? "btn primary" : "btn", target: format === "print" ? "_blank" : "_self",
     rel: "noopener noreferrer", href: "#", onclick: async event => {
       const link = event.currentTarget;
-      const days = (end.valueAsNumber - start.valueAsNumber) / 86400000 + 1;
+      const days = isoDayNumber(end.value) - isoDayNumber(start.value) + 1;
       if (!Number.isFinite(days) || days < 1 || days > 366) {
         event.preventDefault();
         error("시작일과 종료일을 확인해 주세요. 한 번에 최대 366일입니다.");

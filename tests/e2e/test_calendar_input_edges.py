@@ -60,7 +60,7 @@ def test_repeat_picker_recovers_from_incomplete_and_out_of_range_years(server, b
         page.get_by_label("총 몇 주", exact=True).fill("3")
     choices = page.locator(".repeat-dates")
     control = page.locator("#slot-create-panel input[type=date]")
-    for value in ("", "0001-01-01", "10000-01-01", "1999-12-31", "2101-01-01"):
+    for value in ("", "0001-01-01", "10000-01-01", "1999-12-31", "2101-01-01", "2027-02-29", "2026-04-31"):
         control.evaluate("""(el, value) => {
           el.value = value;
           el.dispatchEvent(new Event("input", { bubbles: true }));

@@ -1,6 +1,6 @@
 import { get, saveBooking } from "../api.js";
 import { field, h, modal, mount, select, toast } from "../ui.js";
-import { fmtAppointment, fmtDate, fmtTime, kstParts, todayKst } from "../time.js";
+import { fmtAppointment, fmtDate, fmtTime, isoDayNumber, kstParts, todayKst } from "../time.js";
 import { canRegisterAt } from "./book-for-student.js";
 
 // Both a shortcut and a manually entered day require an explicit choice of time.
@@ -62,7 +62,7 @@ export async function reschedule(b) {
     for (const button of choices.querySelectorAll("[data-date]")) {
       button.setAttribute("aria-pressed", String(day.value === button.dataset.date));
     }
-    if (!day.validity.valid || !/^\d{4}-\d{2}-\d{2}$/.test(day.value)) {
+    if (!day.validity.valid || !Number.isFinite(isoDayNumber(day.value)) || day.value < today) {
       status.textContent = "오늘 이후의 날짜를 선택하세요.";
       return;
     }

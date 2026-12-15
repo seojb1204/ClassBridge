@@ -48,13 +48,14 @@ def test_note_requires_the_same_booking_and_text_or_a_fresh_read(server, browser
     # Deliberately leave the reply pending after a real commit. The client
     # must release its editor and confirm the fresh note without a second PUT.
     page.clock.install()
-    pending = []
-    page.route("**" + path, lambda route: pending.append(route), times=1)
-    with page.expect_request(base + path):
-        save.click()
-    assert pending[0].fetch().status == 200
-    expect(save).to_be_disabled()
-    page.clock.fast_forward(20_100)
+    def stalled_response(route):
+        # Firefox may emit the request event before the route intercepts it.
+        assert route.fetch().status == 200
+        expect(save).to_be_disabled()
+        page.clock.fast_forward(20_100)
+
+    page.route("**" + path, stalled_response, times=1)
+    save.click()
     staff.toast("상담 기록을 저장했습니다.")
     expect(save).to_be_enabled()
     expect(note).to_have_value(draft)
