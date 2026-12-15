@@ -46,6 +46,7 @@ def test_preview_skip_booked_first_week_and_keep_its_booking(server, browser):  
     expect(dialog).to_contain_text("등록에서 제외")
     expect(dialog.locator(".preview-times h3")).to_contain_text(str(second))
     expect(dialog.locator(".preview-times")).to_contain_text("10:30 ~ 10:50")
+    expect(dialog.locator(".preview-times li").last).to_be_in_viewport(ratio=1)
     confirm = dialog.get_by_role("button", name="등록 확정")
     expect(confirm).to_be_in_viewport(ratio=1)
     capture(s, "skip-preview")

@@ -38,8 +38,9 @@ export async function renderRegistration(root) {
   selectedDay ||= todayKst();
   const [, policy] = await Promise.all([draw(root, false, true), get("/api/booking-policy").catch(() => null)]);
   if (!root.isConnected || location.hash !== "#/slots/new") return;
-  const consultation = createForm(root, seed, policy?.default_break_minutes);
+  const consultation = createForm(seed, policy?.default_break_minutes);
   const saved = (day) => {
+    if (!panel.isConnected || location.hash !== "#/slots/new") return;
     weekStart = mondayOf(day); selectedDay = day; revealCreated = true; showForm = false;
     location.hash = "#/slots";
   };
@@ -60,7 +61,9 @@ export async function renderRegistration(root) {
     mount(panel, kind === "lecture" ? lecture : kind === "booking" ? booking : consultation);
   };
   choose(registrationKind);
-  const close = () => { if (!panel.querySelector('button[type="submit"]:disabled')) location.hash = "#/slots"; };
+  const close = () => {
+    if (!panel.querySelector('button[type="submit"]:disabled:not([data-previewing])')) location.hash = "#/slots";
+  };
   const sheet = h("section", {class: "registration-sheet", role: "dialog", "aria-modal": "true",
     "aria-label": "일정 등록", tabindex: -1},
     h("div", {class: "registration-heading"}, h("h1", {}, "일정 등록"),
@@ -149,7 +152,7 @@ function refreshButton(root) {
   return h("button", { class: "btn small", onclick: () => { clearCalendarCache(); draw(root).catch(errorToast); } }, "예약 현황 새로고침");
 }
 
-function createForm(root, seed, defaultBreak) {
+function createForm(seed, defaultBreak) {
   const date = h("input", { type: "date", "aria-label": "날짜(시작일)", required: true, value: seed?.date || nextWeekday(addDays(todayKst(), 1)) });
   // Keep the platform calendar and keyboard support; tapping anywhere opens it where supported.
   date.addEventListener("click", () => {
@@ -161,7 +164,7 @@ function createForm(root, seed, defaultBreak) {
   const brk = h("input", { type: "number", min: 0, max: 120, placeholder: "기본값", value: defaultBreak });
   const kind = select([["individual", "개인 상담"], ["group", "단체 상담"]], "individual");
   kind.setAttribute("aria-label", "유형");
-  const cap = h("input", { type: "number", min: 1, max: 100, value: 1, disabled: true });
+  const cap = h("input", { type: "number", min: 2, max: 100, required: true, value: 1, disabled: true });
   kind.addEventListener("change", () => {
     cap.disabled = kind.value === "individual";
     cap.value = kind.value === "individual" ? 1 : Math.max(2, +cap.value);
@@ -190,6 +193,7 @@ function createForm(root, seed, defaultBreak) {
   };
   for (const input of [date, start, end]) input.addEventListener("blur", updateInterpretation);
   date.addEventListener("change", updateInterpretation);
+  let edited = 0, applied = "";
   const applySentence = h("button", { class: "btn", type: "button", onclick: () => {
     try {
       const parsed = parseSchedule(sentence.value, todayKst());
@@ -201,20 +205,36 @@ function createForm(root, seed, defaultBreak) {
         repeat.value = "weekly"; weeks.value = parsed.repeatWeeks; repeatWeeks.hidden = weeks.disabled = false;
       }
       dates.refresh();
+      applied = sentence.value.trim();
+      edited++;
       interpreted.textContent = `${describe(parsed)} · 아래 설정을 확인하고 미리보기를 눌러 주세요.`;
     } catch (error) { interpreted.textContent = error.message; errorToast(error); }
   } }, "입력 내용 적용");
+  sentence.addEventListener("keydown", e => {
+    if (e.key !== "Enter" || e.isComposing || !sentence.value.trim()) return;
+    e.preventDefault();
+    applySentence.click();
+  });
   const loc = h("input", { type: "text", maxlength: 200, value: "m205", placeholder: "예: m205" });
   const btn = h("button", { class: "btn primary", type: "submit" }, "등록 미리보기");
+  const progress = h("div", { class: "registration-error", role: "status" });
   const form = h("form", { class: "grid-form" },
     h("div", { class: "field wide" }, field("한 문장으로 입력", sentence), applySentence, interpreted),
     field("날짜(시작일)", date, "달력에서 날짜를 선택하세요. 주말에는 등록할 수 없습니다."), field("시작", start), field("종료", end),
     field("1회 시간(분)", dur), field("휴식(분)", brk), field("유형", kind), field("정원", cap),
     field("반복 방식", repeat), repeatWeeks, dates.element,
-    field("장소", loc), h("div", { class: "field wide" }, btn));
+    field("장소", loc), h("div", { class: "field wide" }, progress, btn));
+  const current = () => form.isConnected && location.hash === "#/slots/new";
+  form.addEventListener("input", () => { edited++; });
+  form.addEventListener("change", () => { edited++; });
   form.addEventListener("submit", busy(btn, async (e) => {
     e.preventDefault();
     try {
+      if (sentence.value.trim() && applied !== sentence.value.trim()) {
+        interpreted.textContent = "입력한 문장을 적용하거나 비운 뒤 미리보기를 눌러 주세요.";
+        sentence.focus();
+        return;
+      }
       const parsed = readInputs();
       interpreted.textContent = describe(parsed);
       const spec = {
@@ -223,18 +243,30 @@ function createForm(root, seed, defaultBreak) {
         repeat_weeks: repeat.value === "weekly" ? +weeks.value : 1,
         weekdays: null, location: loc.value, excluded_dates: dates.values(),
       };
+      const version = edited;
+      btn.dataset.previewing = "true";
+      progress.textContent = "기존 일정과 비교하고 있습니다…";
       const preview = await post("/api/slots/preview", spec);
+      if (!current()) return;
+      if (version !== edited) {
+        progress.textContent = "입력이 바뀌어 이전 미리보기를 닫았습니다. 다시 미리보기를 눌러 주세요.";
+        return;
+      }
+      delete btn.dataset.previewing;
+      progress.textContent = "";
       const warning = preview.protected_ids.length;
       const first = kstParts(preview.planned_slots[0].start_at).date;
       const last = kstParts(preview.planned_slots.at(-1).start_at).date;
-      const period = first === last ? first : `${first} ~ ${last}`;
+      const dayCount = new Set(preview.planned_slots.map(slot => kstParts(slot.start_at).date)).size;
+      const period = first === last ? first : `${first} ~ ${last} · ${dayCount}일`;
       const reserved = preview.conflicting_slots?.filter(s => s.booked_count > 0) || [];
       const confirmed = await modal("상담 시간 등록 미리보기", h("div", { class: "schedule-preview-body" },
         h("strong", {}, period),
-        h("p", {}, `${timeLabel(parsed.start)}~${timeLabel(parsed.end)} · ${dur.value}분씩`),
-        h("p", {}, `휴식 ${brk.value === "" ? "기본값" : brk.value + "분"} · 장소 ${loc.value || "미지정"}`),
-        h("p", {}, `생성할 새 상담 ${preview.created}건`),
-        h("p", {}, `겹치는 기존 상담 ${preview.replaced}건`),
+        h("p", {}, `${timeLabel(parsed.start)}~${timeLabel(parsed.end)} · ${spec.duration_minutes}분씩`),
+        h("p", {}, spec.kind === "group" ? `단체 상담 · 정원 ${spec.capacity}명` : "개인 상담"),
+        h("p", {}, `휴식 ${spec.break_minutes === null ? "기본값" : spec.break_minutes + "분"} · 장소 ${spec.location || "미지정"}`),
+        h("p", {}, h("strong", {}, `생성할 새 상담 ${preview.created}건`),
+          preview.replaced ? ` · 겹치는 기존 상담 ${preview.replaced}건` : ""),
         spec.excluded_dates.length ? h("p", { class: "notice" },
           `등록에서 제외 · ${spec.excluded_dates.map(fmtDate).join(", ")}`) : null,
         warning ? h("div", { class: "notice" },
@@ -248,31 +280,30 @@ function createForm(root, seed, defaultBreak) {
         { label: "돌아가기", value: false },
         ...(warning ? [] : [{ label: preview.replaced ? "미예약 상담 교체·등록" : "등록 확정",
           primary: true, value: true }]),
-      ]);
-      if (!confirmed) return;
+      ], { closeOnBack: true, focusDialog: true });
+      if (!confirmed || !current() || version !== edited) {
+        if (current()) requestAnimationFrame(() => btn.focus({ preventScroll: true }));
+        return;
+      }
+      form.inert = true;
+      progress.textContent = "상담 시간을 등록하고 있습니다…";
       spec.expected_plan_revision = preview.plan_revision;
       const r = preview.replaced
         ? await post("/api/slots/replace", { ...spec, expected_overlap_ids: preview.overlap_ids })
         : await post("/api/slots", spec);
       toast(`${r.created}개 등록${r.replaced ? ` · 기존 미예약 상담 ${r.replaced}개 교체` : ""}`, "success");
+      if (!current()) return;
       selectedDay = first;
       weekStart = mondayOf(selectedDay);
       showForm = false;
-      if (location.hash === "#/slots/new") {
-        revealCreated = true;
-        location.hash = "#/slots";
-        return;
-      }
-      await draw(root, true);
-      if (!isMobile()) {
-        const calendar = root.querySelector(".week-grid");
-        if (calendar) {
-          calendar.tabIndex = -1;
-          calendar.focus({ preventScroll: true });
-          calendar.scrollIntoView({ block: "start", behavior: "instant" });
-        }
-      }
-    } catch (err) { errorToast(err); }
+      revealCreated = true;
+      location.hash = "#/slots";
+    } catch (err) {
+      if (current()) { progress.textContent = ""; errorToast(err); }
+    } finally {
+      form.inert = false;
+      delete btn.dataset.previewing;
+    }
   }));
   return form;
 }

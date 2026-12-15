@@ -371,7 +371,13 @@ code { font-size: .78rem; word-break: break-all; }
 .preview-month button strong,.preview-month button small{display:block}
 .preview-month button[aria-pressed="true"]{background:var(--primary-weak);border:2px solid var(--primary);color:var(--primary)}
 .preview-month button:disabled{color:var(--muted);background:var(--closed);border-color:transparent}
-.preview-times{max-height:220px;overflow:auto;border-top:1px solid var(--line);padding-top:8px}
+.preview-times { border-block: 1px solid var(--line); padding-block: 5px 8px; margin-block: 8px; }
+.preview-times h3 { font-size: 1rem; }
+.preview-times ul.plain { display: grid; grid-template-columns: repeat(auto-fit,minmax(115px,1fr)); gap: 4px 8px; margin: 0; }
+.preview-times ul.plain li { padding: 3px 4px; font-size: .9rem; border: 0; border-radius: 4px;
+  font-variant-numeric: tabular-nums; text-align: center; background: var(--primary-weak); }
+.preview-times summary { min-height: 44px; padding-block: 10px; cursor: pointer; color: var(--primary); }
+.schedule-preview > .row strong:only-child { margin-inline: auto; }
 .notification-summary{font-size:.9rem}.notification-summary>div{margin:8px 0}.notification-summary small{display:block}
 .week-grid{scroll-margin-top:80px}
 
