@@ -25,12 +25,8 @@ def test_guest_writer_keeps_privacy_visible_and_limits_width(server, browser, vi
     assert '누구나' in page.locator('.board-scope').inner_text()
     page.get_by_label("비밀글 설정").check()
     assert '비밀번호' in page.locator('.board-scope').inner_text()
-    detail = page.locator('.help-details')
-    assert detail.get_attribute('open') is None
-    detail.locator('summary').click()
-    assert detail.get_attribute('open') is not None
-    assert detail.get_by_text('접수 즉시', exact=False).is_visible()
-    detail.locator('summary').click()
+    assert not page.locator('.help-details').count()
+    assert "숫자 4~6자리" in writer.inner_text()
     assert page.locator('.board-scope').is_visible()
     page.get_by_label('내용', exact=True).fill('가상 화면 점검 내용')
     assert page.locator('body').evaluate('e => e.scrollWidth <= innerWidth')

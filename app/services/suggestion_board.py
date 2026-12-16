@@ -29,15 +29,13 @@ def _hash(secret, sid, pin):
 
 def create(db, body, secret, *, now=None):
     pin = body.pin
-    if len(set(pin)) == 1 or pin in "012345678901234" or pin in "987654321098765":
-        raise BadRequest("같은 숫자만 쓰거나 연속된 숫자는 사용할 수 없습니다.")
     title = clean_title(body.title)
     content = clean_content(body.content)
     sid = str(uuid.uuid4())
     hashed = _hash(secret, sid, pin)
     for _ in range(5):
         # Random rather than sequential to avoid exposing same-day submission order.
-        number = str(10_000_000 + secrets.randbelow(90_000_000))
+        number = str(10_000 + secrets.randbelow(90_000))
         now = now or utcnow()
         item = Suggestion(id=sid, category=body.category, title=title, content=content,
                           is_public=body.is_public, submitted_on=kst_date(now), board_number=number,

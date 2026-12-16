@@ -5311,7 +5311,7 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{7}$",
+      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
       "title": "Number"
      }
     },
@@ -5659,12 +5659,12 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{7}$",
+      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
       "title": "Number"
      },
      "pin": {
       "type": "string",
-      "pattern": "^[0-9]{6}$",
+      "pattern": "^[0-9]{4,6}$",
       "title": "Pin"
      },
      "action": {
@@ -7584,7 +7584,7 @@
      },
      "pin": {
       "type": "string",
-      "pattern": "^[0-9]{6}$",
+      "pattern": "^[0-9]{4,6}$",
       "title": "Pin"
      },
      "is_public": {
@@ -8440,12 +8440,12 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{7}$",
+      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
       "title": "Number"
      },
      "pin": {
       "type": "string",
-      "pattern": "^[0-9]{6}$",
+      "pattern": "^[0-9]{4,6}$",
       "title": "Pin"
      }
     },
@@ -8621,12 +8621,12 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{7}$",
+      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
       "title": "Number"
      },
      "pin": {
       "type": "string",
-      "pattern": "^[0-9]{6}$",
+      "pattern": "^[0-9]{4,6}$",
       "title": "Pin"
      },
      "action": {

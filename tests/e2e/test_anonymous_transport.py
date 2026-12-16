@@ -49,14 +49,16 @@ def test_credential_change_while_writing_requires_explicit_logout_before_private
     def simulate_browser(route):
         assert not route.request.post_data and "x-anonymous-check" in route.request.headers
         checks.append(route.request.method)
-        route.fulfill(json={"suggestions": True, "private_suggestions_ready": len(checks) != 2})
+        route.fulfill(json={"suggestions": True, "private_suggestions_ready": len(checks) != 3})
 
     page.route("**/api/auth/config", simulate_browser)
     page.on("request", lambda r: sent.append(r) if r.method == "POST" and "/api/suggestions" in r.url else None)
     other = s.ctx.new_page()
     other.goto(base + "/#/my-bookings")
     other.locator("body[data-ready='/my-bookings']").wait_for()
-    page.goto(base + "/static/suggest.html#write")
+    page.get_by_role("button", name="더보기 메뉴", exact=True).click()
+    page.get_by_role("link", name="익명 건의함", exact=True).click()
+    page.get_by_role("link", name="건의 작성").click()
     page.get_by_label("제목").fill("테스트 제목")
     page.get_by_label("비밀번호").fill("039182")
     page.get_by_label("비밀글 설정").check()
@@ -66,7 +68,7 @@ def test_credential_change_while_writing_requires_explicit_logout_before_private
     submit = page.get_by_role("button", name="등록", exact=True)
     submit.click()
     expect(page.get_by_role("alert")).to_contain_text("로그인 정보")
-    assert not sent and len(checks) == 2 and s.ctx.request.get(base + "/api/me").status == 200
+    assert not sent and len(checks) == 3 and s.ctx.request.get(base + "/api/me").status == 200
     assert draft not in page.evaluate("JSON.stringify([localStorage,sessionStorage])")
     capture(s, "anonymous-check")
     expect(entry).to_have_value(draft)
@@ -77,6 +79,7 @@ def test_credential_change_while_writing_requires_explicit_logout_before_private
     assert len(sent) == 1 and sent[0].url == base + "/api/suggestions/anonymous"
     assert not {"cookie", "x-csrf-token"} & sent[0].all_headers().keys()
     assert sent[0].post_data_json["is_public"] is False
+    assert s.ctx.request.get(base + "/api/me").status == 200
     s.close()
 
 

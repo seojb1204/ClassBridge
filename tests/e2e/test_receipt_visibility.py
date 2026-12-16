@@ -109,7 +109,7 @@ def test_secret_pin_board(server, browser, width):  # noqa: F811
         p.get_by_role("button", name=label, exact=True).click()
 
     def pin():
-        p.get_by_label("비밀번호").fill("039182")
+        p.get_by_label("비밀번호").fill({360: "0000", 768: "12345", 1366: "000000"}[width])
 
     p.goto(base + "/static/suggest.html#write")
     p.get_by_label("제목").fill("비밀 제목")
@@ -118,6 +118,7 @@ def test_secret_pin_board(server, browser, width):  # noqa: F811
     pin()
     click("등록")
     number = p.locator(".board-code").inner_text()[1:]
+    assert len(number) == 5
     click("목록 보기")
     row = p.locator(".board-row").filter(has_text=number)
     expect(row).to_contain_text("비밀글입니다")

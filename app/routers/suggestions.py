@@ -32,7 +32,7 @@ class SuggestionIn(InputModel):
     category: Category
     content: str = Field(max_length=4000)
     title: str = Field(max_length=100)
-    pin: str = Field(pattern=r"^[0-9]{6}$", strict=True, repr=False)
+    pin: str = Field(pattern=r"^[0-9]{4,6}$", strict=True, repr=False)
     is_public: bool = Field(strict=True)
 
 
@@ -76,13 +76,13 @@ class StaffSuggestionOut(SuggestionOut):
 
 
 class BoardNumber(InputModel):
-    number: str = Field(pattern=r"^[1-9][0-9]{7}$")
+    number: str = Field(pattern=r"^[1-9][0-9]{4}(?:[0-9]{3})?$")
 
     model_config = {"extra": "forbid"}
 
 
 class Unlock(BoardNumber):
-    pin: str = Field(pattern=r"^[0-9]{6}$", strict=True, repr=False)
+    pin: str = Field(pattern=r"^[0-9]{4,6}$", strict=True, repr=False)
 
 
 class Edit(Unlock):

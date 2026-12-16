@@ -118,7 +118,12 @@ function renderChrome() {
       return h("details", { class: "nav-group", open: matchMedia("(max-width: 720px)").matches },
         h("summary", { tabindex: matchMedia("(max-width: 720px)").matches ? "-1" : "0", onclick: e => { if (matchMedia("(max-width: 720px)").matches) e.preventDefault(); } }, label), h("div", { class: "nav-group-links" }, entries.map(link)));
     }));
-  } else mount(nav, items.map(link));
+  } else {
+    mount(nav, items.map(link));
+    if (feature("suggestions")) nav.append(h("a", {
+      href: "/static/suggest.html", rel: "noreferrer",
+    }, navIcon("/suggestions"), h("span", {}, "익명 건의함")));
+  }
   nav.addEventListener("toggle", event => {
     if (matchMedia("(max-width: 720px)").matches || !event.target.matches(".nav-group[open]")) return;
     nav.querySelectorAll(".nav-group").forEach(group => { if (group !== event.target) group.open = matchMedia("(max-width: 720px)").matches; });

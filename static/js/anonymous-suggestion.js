@@ -6,7 +6,7 @@ const root = document.getElementById("view");
 const anonymous = { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" };
 const label = Object.fromEntries(CATS);
 const backLink = () => h("a", { class: "btn", href: "#list" }, "목록");
-const numberPattern = /^[1-9][0-9]{7}$/;
+const numberPattern = /^[1-9][0-9]{4}(?:[0-9]{3})?$/;
 let viewRevision = 0;
 let offset = 0;
 let pending = false;
@@ -50,7 +50,7 @@ function status(row) {
 
 function numberInput() {
   const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", required: true,
-    maxlength: 8, pattern: "[1-9][0-9]{7}", placeholder: "글 번호 8자리", "aria-label": "글 번호" });
+    maxlength: 8, pattern: "[1-9][0-9]{4}(?:[0-9]{3})?", placeholder: "글 번호", "aria-label": "글 번호" });
   const form = h("form", { class: "board-find" }, input, h("button", { type: "submit", class: "btn" }, "조회"));
   form.onsubmit = event => {
     event.preventDefault();
@@ -82,7 +82,7 @@ async function list(rev, cfg) {
 
 function password() {
   return h("input", { type: "password", inputmode: "numeric", autocomplete: "off", required: true,
-    minlength: 6, maxlength: 6, pattern: "[0-9]{6}", placeholder: "숫자 6자리", "aria-label": "비밀번호" });
+    minlength: 4, maxlength: 6, pattern: "[0-9]{4,6}", placeholder: "숫자 4~6자리", "aria-label": "비밀번호" });
 }
 
 function operation(text, children, action, write = false) {
@@ -140,10 +140,7 @@ function editor(rev, item = null) {
   const form = operation(item ? "수정 저장" : "등록", [
     h("label", { class: "board-secret" }, secret, "비밀글 설정"), scope,
     field("유형", category), field("제목", title), field("내용", content),
-    field("비밀번호", pin, item ? null : "연속·동일 숫자 제외 · 분실 시 복구 불가"),
-    h("details", { class: "help-details" }, h("summary", {}, "익명성·알림 안내"),
-      h("p", {}, "접수 즉시 교수자·관리자에게 알림이 갑니다. 글 내용이나 알림 시각으로 작성자가 추정될 수 있습니다.")),
-    h("small", { class: "hint" }, "이름·학번·연락처 등 개인정보를 적지 마세요."),
+    field("비밀번호 (숫자 4~6자리)", pin),
   ], async () => {
     const body = { category: category.value, title: title.value.trim(), content: content.value.trim(), pin: pin.value };
     if (!body.title || !body.content) throw new Error("제목과 내용을 입력해 주세요.");

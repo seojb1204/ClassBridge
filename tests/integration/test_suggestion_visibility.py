@@ -84,7 +84,7 @@ def test_pin_permissions_and_revision(app, clients):
     guest = TestClient(app)
     base = "/api/suggestions"
     body = {"category": "other", "content": "내용 검사", "title": "비밀 제목"}
-    for bad in ("1234", "12345", "1234567", "123456", "111111", "654321", 923847, "12a456"):
+    for bad in ("123", "1234567", 923847, "12a456"):
         assert submit(guest, dict(body, pin=bad)).status_code in (400, 422)
     assert clients["s1"].post(base + "/anonymous", json={**DEFAULT, **body}, headers=HEADERS).status_code == 403
     number = submit(guest, body).json()["number"]
@@ -112,3 +112,21 @@ def test_pin_permissions_and_revision(app, clients):
     assert guest.post(change, headers=HEADERS, json=dict(post, action="delete", revision=2)).status_code == 200
     assert staff.post(path + "/restore").status_code in (400, 409)
     assert guest.post(read, headers=HEADERS, json=post).status_code == 404
+
+
+def test_existing_eight_digit_post_and_public_short_pin(app):
+    from tests.board_helpers import HEADERS, submit
+
+    guest = TestClient(app)
+    base = "/api/suggestions/board"
+    data = {"category": "other", "title": "공개 질문", "content": "공개 내용", "is_public": True, "pin": "0000"}
+    number = submit(guest, data).json()["number"]
+    assert len(number) == 5
+    delete = {"number": number, "pin": "1111", "action": "delete", "revision": 1}
+    assert guest.post(base + "/change", headers=HEADERS, json=delete).status_code == 403
+    assert guest.post(base + "/change", headers=HEADERS, json=dict(delete, pin="0000")).is_success
+    number = submit(guest, dict(data, is_public=False, pin="039182")).json()["number"]
+    with app.state.SessionLocal.begin() as db:
+        db.scalar(select(Suggestion).where(Suggestion.board_number == number)).board_number = "81390526"
+    result = guest.post(base + "/read", headers=HEADERS, json={"number": "81390526", "pin": "039182"})
+    assert result.json()["content"] == data["content"]

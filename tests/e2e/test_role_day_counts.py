@@ -74,7 +74,7 @@ def test_role_counts_and_navigation(accounts, browser, role, width):  # noqa: F8
         elif role == 'prof':
             assert p.locator('#nav a[href="#/admin/users"]').count() == 0
         else:
-            expect(p.locator('#nav').get_by_role('link', name='익명 건의', exact=True)).to_have_count(0)
+            expect(p.locator('#nav').get_by_role('link', name='익명 건의함', exact=True)).to_be_visible()
             assert p.locator('#nav a[href="#/slots"]').count() == 0
         s.shot(f'role-audit-menu-{role}-{width}')
         p.locator('#nav').press('Escape')
