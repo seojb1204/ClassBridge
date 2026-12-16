@@ -118,7 +118,7 @@ def test_secret_pin_board(server, browser, width):  # noqa: F811
     pin()
     click("등록")
     number = p.locator(".board-code").inner_text()[1:]
-    assert len(number) == 5
+    assert len(number) == 6
     click("목록 보기")
     row = p.locator(".board-row").filter(has_text=number)
     expect(row).to_contain_text("비밀글입니다")

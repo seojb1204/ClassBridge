@@ -5311,7 +5311,7 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
+      "pattern": "^[1-9][0-9]{5}(?:[0-9]{2})?$",
       "title": "Number"
      }
     },
@@ -5659,7 +5659,7 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
+      "pattern": "^[1-9][0-9]{5}(?:[0-9]{2})?$",
       "title": "Number"
      },
      "pin": {
@@ -8440,7 +8440,7 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
+      "pattern": "^[1-9][0-9]{5}(?:[0-9]{2})?$",
       "title": "Number"
      },
      "pin": {
@@ -8621,7 +8621,7 @@
     "properties": {
      "number": {
       "type": "string",
-      "pattern": "^[1-9][0-9]{4}(?:[0-9]{3})?$",
+      "pattern": "^[1-9][0-9]{5}(?:[0-9]{2})?$",
       "title": "Number"
      },
      "pin": {

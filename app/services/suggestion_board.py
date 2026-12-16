@@ -35,7 +35,7 @@ def create(db, body, secret, *, now=None):
     hashed = _hash(secret, sid, pin)
     for _ in range(5):
         # Random rather than sequential to avoid exposing same-day submission order.
-        number = str(10_000 + secrets.randbelow(90_000))
+        number = str(100_000 + secrets.randbelow(900_000))
         now = now or utcnow()
         item = Suggestion(id=sid, category=body.category, title=title, content=content,
                           is_public=body.is_public, submitted_on=kst_date(now), board_number=number,

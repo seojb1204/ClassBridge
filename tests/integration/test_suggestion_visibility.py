@@ -121,7 +121,7 @@ def test_existing_eight_digit_post_and_public_short_pin(app):
     base = "/api/suggestions/board"
     data = {"category": "other", "title": "공개 질문", "content": "공개 내용", "is_public": True, "pin": "0000"}
     number = submit(guest, data).json()["number"]
-    assert len(number) == 5
+    assert len(number) == 6
     delete = {"number": number, "pin": "1111", "action": "delete", "revision": 1}
     assert guest.post(base + "/change", headers=HEADERS, json=delete).status_code == 403
     assert guest.post(base + "/change", headers=HEADERS, json=dict(delete, pin="0000")).is_success

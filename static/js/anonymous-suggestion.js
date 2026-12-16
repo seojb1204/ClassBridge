@@ -6,7 +6,7 @@ const root = document.getElementById("view");
 const anonymous = { credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer" };
 const label = Object.fromEntries(CATS);
 const backLink = () => h("a", { class: "btn", href: "#list" }, "목록");
-const numberPattern = /^[1-9][0-9]{4}(?:[0-9]{3})?$/;
+const numberPattern = /^[1-9][0-9]{5}(?:[0-9]{2})?$/;
 let viewRevision = 0;
 let offset = 0;
 let pending = false;
@@ -50,7 +50,7 @@ function status(row) {
 
 function numberInput() {
   const input = h("input", { type: "text", inputmode: "numeric", autocomplete: "off", required: true,
-    maxlength: 8, pattern: "[1-9][0-9]{4}(?:[0-9]{3})?", placeholder: "글 번호", "aria-label": "글 번호" });
+    maxlength: 8, pattern: "[1-9][0-9]{5}(?:[0-9]{2})?", placeholder: "글 번호", "aria-label": "글 번호" });
   const form = h("form", { class: "board-find" }, input, h("button", { type: "submit", class: "btn" }, "조회"));
   form.onsubmit = event => {
     event.preventDefault();

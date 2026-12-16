@@ -76,7 +76,7 @@ class StaffSuggestionOut(SuggestionOut):
 
 
 class BoardNumber(InputModel):
-    number: str = Field(pattern=r"^[1-9][0-9]{4}(?:[0-9]{3})?$")
+    number: str = Field(pattern=r"^[1-9][0-9]{5}(?:[0-9]{2})?$")
 
     model_config = {"extra": "forbid"}
 
