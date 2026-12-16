@@ -282,3 +282,7 @@ git diff --check ffd0adace303b1da304cf3d2b4facdbbfa44ecd6 HEAD
 - 격리된 가상 데이터로 서버 기존 530건, 추가 PIN·권한·메모·수정 충돌 검사, PostgreSQL 58건(38.71초), Chromium 작성·답변·수정·삭제 및 기존 링크·QR·권한·접근성 변경 범위를 검증했다. 실패한 구버전 화면 기대값과 DB별 롤백 기대값을 수정하고 재실행했다. 360·390·768·1366px 화면을 확인했다.
 - 재현은 테스트 환경에서 `pytest tests/integration/test_suggestion_visibility.py`, 로컬 TEST_PG_URL로 `pytest tests/postgres`, RUN_E2E=1로 `pytest tests/e2e/test_receipt_visibility.py tests/e2e/test_anonymous_transport.py tests/e2e/test_ui_readability.py`. 이번 변경에서 전체 브라우저 조합, 실제 알림과 실계정 제출, 운영 부하 시험은 제외했다.
 - 배포 전 암호화 백업 검증 완료. 통합 점검 시 기존 링크와 신규 게시판의 분리, 0018 버전, Google 로그인 리디렉션 및 정적 자산 일치를 확인한다. 새 글이 있으면 0017로 DB 다운그레이드를 금지한다.
+
+### 운영 검증 결과
+
+2026-12-16 KST에 승인된 ClassBridge만 `e56c9b5a491af68bc4e69c3efef75a5afe9a28eb`로 배포했다. DB 0017 → 0018 전환 전후 건의·답변·예약·예약 이력 행 수가 일치했다. 기존 글에 새 게시판 번호가 할당되지 않았음을 확인했다. 준비 상태와 상태 확인 요청은 200이었다. 운영 정적 파일 8개가 커밋과 일치했다. Chromium 390px 및 1366px에서 로그인 유지, 익명 건의함 진입, 공개 기본값, 비밀글 설정, 6자리 입력 조건과 가로 넘침 여부를 확인했다. SSO 리디렉션·보안 쿠키를 확인했으며 실계정 로그인, 운영 글 등록 및 실제 사용자 알림은 수행하지 않았다. 이 기록을 추가한 문서 전용 커밋은 배포 대상에서 제외했다.
