@@ -10,9 +10,11 @@ from app.models.suggestion import SuggestionReply
 
 def test_old_clients_and_memos_are_private_even_after_receipt_answer_or_restore(app, clients):
     prof, admin = clients["prof"], clients["admin"]
+    from tests.board_helpers import legacy
+
     guest = TestClient(app)
-    token = guest.post("/api/suggestions/anonymous", headers={"X-Anonymous-Submit": "1"},
-                       json={"category": "other", "content": "가상 시설 질문"}).json()["receipt_token"]
+    with app.state.SessionLocal.begin() as db:
+        token = legacy(db, "가상 시설 질문")
 
     def receipt():
         return guest.post("/api/suggestions/receipt", json={"token": token})
@@ -74,3 +76,39 @@ def test_legacy_public_replies_and_private_items_without_links(app, clients):
     board = clients["s1"].get("/api/suggestions/public").json()
     assert [r["content"] for r in board[0]["replies"]] == ["public response"]
     assert "internal_notes" not in str(board) and "private" not in str(board)
+
+
+def test_pin_permissions_and_revision(app, clients):
+    from tests.board_helpers import DEFAULT, HEADERS, submit
+
+    guest = TestClient(app)
+    base = "/api/suggestions"
+    body = {"category": "other", "content": "내용 검사", "title": "비밀 제목"}
+    for bad in ("1234", "12345", "1234567", "123456", "111111", "654321", 923847, "12a456"):
+        assert submit(guest, dict(body, pin=bad)).status_code in (400, 422)
+    assert clients["s1"].post(base + "/anonymous", json={**DEFAULT, **body}, headers=HEADERS).status_code == 403
+    number = submit(guest, body).json()["number"]
+    listing = guest.get(base + "/board")
+    assert listing.json()["items"][0]["title"] is None
+    assert "비밀 제목" not in listing.text and "내용 검사" not in listing.text
+    post = {"number": number, "pin": DEFAULT["pin"]}
+    read = base + "/board/read"
+    change = base + "/board/change"
+    assert guest.post(read, headers=HEADERS, json={"number": number}).status_code == 403
+    assert guest.post(read, headers=HEADERS, json=post).json()["content"] == body["content"]
+    edit = dict(post, **body, action="edit", revision=1)
+    assert guest.post(change, headers=HEADERS, json=edit).status_code == 200
+    assert guest.post(change, headers=HEADERS, json=edit).status_code == 409
+    staff = clients["admin"]
+    row = staff.get(base).json()[0]
+    assert row["board_number"] == number and "pin_hash" not in row
+    path = base + "/" + row["id"]
+    for audience in ("staff", "receipt"):
+        r = staff.post(path + "/replies", json={"content": audience, "audience": audience})
+        assert r.status_code == 201
+    result = guest.post(read, headers=HEADERS, json=post).json()
+    assert [r["content"] for r in result["replies"]] == ["receipt"]
+    assert guest.post(change, headers=HEADERS, json=dict(edit, revision=2)).status_code == 409
+    assert guest.post(change, headers=HEADERS, json=dict(post, action="delete", revision=2)).status_code == 200
+    assert staff.post(path + "/restore").status_code in (400, 409)
+    assert guest.post(read, headers=HEADERS, json=post).status_code == 404

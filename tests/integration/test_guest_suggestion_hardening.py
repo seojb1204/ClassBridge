@@ -1,4 +1,4 @@
-"""Guest suggestions: private only, and spoofed X-Forwarded-For cannot dodge the rate limit."""
+"""Anonymous board, and spoofed X-Forwarded-For cannot dodge the rate limit."""
 from __future__ import annotations
 
 from fastapi.testclient import TestClient
@@ -23,21 +23,20 @@ def test_anonymous_cookie_check_has_no_identity_or_session_lookups(app, clients,
         assert not {"session", "email", "id", "csrf_token", "name"} & response.json().keys()
 
 
-def test_guest_cannot_publish_but_signed_in_student_can(app, clients):
+def test_guest_can_publish_but_signed_in_submission_is_closed(app, clients):
+    from tests.board_helpers import DEFAULT
+
+    body = {**DEFAULT, "category": "lecture", "content": "게시 요청", "is_public": True}
+    assert clients["s1"].post(PATH, headers=HEADERS, json=body).status_code == 403
+    assert clients["s1"].post("/api/suggestions", json=body).status_code == 405
     guest = TestClient(app)
-    body = {"category": "lecture", "content": "공개 시도"}
-    r = guest.post(PATH, json={**body, "is_public": True}, headers=HEADERS)
-    assert r.status_code == 403 and r.json()["error"] == "guest_public_forbidden"
-    assert clients["s1"].get("/api/suggestions/public").json() == []
     assert guest.post(PATH, json=body, headers=HEADERS).status_code == 201
-    assert clients["s1"].post("/api/suggestions", json={**body, "is_public": True}).status_code == 201
-    board = clients["s1"].get("/api/suggestions/public").json()
-    assert [row["content"] for row in board] == ["공개 시도"]
+    assert guest.get("/api/suggestions/board").json()["items"][0]["title"] == DEFAULT["title"]
 
 
 def test_spoofed_forwarded_for_shares_the_proxy_appended_bucket(app):
     guest = TestClient(app)
-    body = {"category": "other", "content": "도배 시도"}
+    body = {"category": "other", "title": "질문", "content": "도배 시도", "pin": "582391", "is_public": True}
     for i in range(10):
         spoof = {**HEADERS, "X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7"}
         assert guest.post(PATH, json=body, headers=spoof).status_code == 201

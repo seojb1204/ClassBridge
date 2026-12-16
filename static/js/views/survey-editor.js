@@ -96,10 +96,9 @@ export async function render(root, { id }, updated = null) {
     };
     return h("div", { class: "q-card" },
       h("div", { class: "q-row" }, t, type),
-      CHOICE.has(q.qtype) ? optionsEditor(q) : h("p", { class: "muted" },
-        q.qtype === "scale5" ? scaleLabels(q).map((label, index) => `${index + 1} ${label}`).join(" / ") +
-          " · 예: 강의 설명이 이해하기 쉬웠다. 한 문항에는 한 가지 내용만 질문하세요."
-          : q.qtype === "long" ? "학생이 직접 소감을 입력합니다. 예: 이번 강의에서 개선할 점을 적어 주세요." : "기존 단답 응답"),
+      CHOICE.has(q.qtype) ? optionsEditor(q) : q.qtype === "scale5"
+        ? h("p", { class: "muted" }, scaleLabels(q).map((label, index) => `${index + 1} ${label}`).join(" / "))
+        : q.qtype === "long" ? null : h("p", { class: "muted" }, "기존 단답 응답"),
       h("div", { class: "q-foot" },
         h("label", { class: "check" }, req, "필수"),
         locked ? null : h("span", { class: "q-tools" },

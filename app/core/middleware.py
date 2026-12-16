@@ -7,7 +7,7 @@ import re
 from fastapi import FastAPI, Request
 
 # 익명 제출 요청은 접근 로그(시각·IP·경로)에 남기지 않는다 → 로그와 응답의 시간 대조 방지
-ANON_PATHS = re.compile(r"^/api/(surveys/\d+/responses|suggestions(?:/anonymous|/receipt)?)$")
+ANON_PATHS = re.compile(r"^/api/(surveys/\d+/responses|suggestions(?:/anonymous|/receipt|/board(?:/[a-z]+)?)?)$")
 
 
 class AnonymousAccessLogFilter(logging.Filter):
@@ -19,7 +19,8 @@ class AnonymousAccessLogFilter(logging.Filter):
             route = path.partition("?")[0]
             # The configuration request can also be a cookie probe immediately
             # before private submission. Avoid logging a proxy for its timestamp.
-            if route.rstrip("/") == "/api/auth/config" or route.startswith("/api/public-surveys/") or (
+            if route.startswith(("/api/suggestions/board", "/api/public-surveys/")) or (
+                    route.rstrip("/") == "/api/auth/config") or (
                     method == "POST" and ANON_PATHS.fullmatch(route.rstrip("/"))):
                 return False
             # Legacy clients may include a name, student ID or note search in

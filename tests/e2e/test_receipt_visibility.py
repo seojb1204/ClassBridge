@@ -18,12 +18,11 @@ def test_staff_memo_never_reaches_receipt_and_explicit_answer_does(server, brows
     page = guest.new_page()
     urls = []
     page.on("request", lambda req: urls.append(req.url))
-    page.goto(base + "/static/suggest.html")
-    page.get_by_label("내용", exact=True).fill("상담실 안내 표지에 층수를 표시해 주세요.")
-    page.get_by_role("button", name="익명으로 제출").click()
-    receipt = page.get_by_label("내 건의 확인 링크").input_value()
+    from tests.board_helpers import receipt as old_link
+    receipt = old_link(server, "상담실 안내 표지에 층수를 표시해 주세요.")
     token = receipt.split("#receipt=")[1]
-    page.get_by_role("link", name="내 건의 확인", exact=True).click()
+    page.goto(base + "/static/suggest.html")
+    page.goto(receipt)
     expect(page.get_by_text("처리 상태: 접수", exact=True)).to_be_visible()
 
     staff.go("/suggestions")
@@ -64,7 +63,7 @@ def test_staff_memo_never_reaches_receipt_and_explicit_answer_does(server, brows
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.go_back()
     expect(page.locator("main")).not_to_contain_text("본관 3층")
-    expect(page.get_by_label("내용", exact=True)).to_be_visible()
+    expect(page.get_by_role("link", name="건의 작성")).to_be_visible()
     page.go_forward()
     expect(page.locator("main")).to_contain_text("본관 3층")
     sid = request(staff, "GET", "/api/suggestions")[0]["id"]
@@ -80,13 +79,8 @@ def test_invalid_or_changed_receipt_clears_private_text_even_with_late_response(
     base, _ = server
     guest = browser.new_context(service_workers="block")
     p = guest.new_page()
-    endpoint = base + "/api/suggestions/anonymous"
-    links = []
-    for name in ("첫 번째 질문", "두 번째 질문"):
-        response = guest.request.post(endpoint, headers={"X-Anonymous-Submit": "1"},
-                                      data={"category": "other", "content": name})
-        assert response.status == 201
-        links.append(base + "/static/suggest.html#receipt=" + response.json()["receipt_token"])
+    from tests.board_helpers import receipt
+    links = [receipt(server, name) for name in ("첫 번째 질문", "두 번째 질문")]
     pending = []
     p.route("**/api/suggestions/receipt", lambda route: pending.append(route), times=1)
     with p.expect_request("**/api/suggestions/receipt"):
@@ -101,4 +95,52 @@ def test_invalid_or_changed_receipt_clears_private_text_even_with_late_response(
     p.goto(base + "/static/suggest.html#receipt=invalid")
     expect(p.get_by_role("alert")).to_contain_text("확인 링크가 올바르지 않습니다")
     expect(p.locator("main")).not_to_contain_text("두 번째 질문")
+    guest.close()
+
+
+@pytest.mark.parametrize("width", [360, 768, 1366])
+def test_secret_pin_board(server, browser, width):  # noqa: F811
+    base, _ = server
+    guest = browser.new_context(viewport={"width": width, "height": 850}, service_workers="block")
+    p = guest.new_page()
+    p.set_default_timeout(5000)
+
+    def click(label):
+        p.get_by_role("button", name=label, exact=True).click()
+
+    def pin():
+        p.get_by_label("비밀번호").fill("039182")
+
+    p.goto(base + "/static/suggest.html#write")
+    p.get_by_label("제목").fill("비밀 제목")
+    p.get_by_label("비밀글 설정").check()
+    p.locator("textarea").fill("비밀 본문")
+    pin()
+    click("등록")
+    number = p.locator(".board-code").inner_text()[1:]
+    click("목록 보기")
+    row = p.locator(".board-row").filter(has_text=number)
+    expect(row).to_contain_text("비밀글입니다")
+    expect(p.locator("body")).not_to_contain_text("비밀 제목")
+    p.screenshot(path=str(SHOTS / f"board-{width}.png"))
+    assert p.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    row.click()
+    pin()
+    click("확인")
+    expect(p.locator("main")).to_contain_text("비밀 본문")
+    click("수정")
+    p.locator("textarea").fill("수정한 본문")
+    pin()
+    click("수정 저장")
+    click("목록 보기")
+    p.get_by_label("글 번호").fill(number)
+    click("조회")
+    pin()
+    click("확인")
+    expect(p.locator("main")).to_contain_text("수정한 본문")
+    click("삭제")
+    pin()
+    click("삭제")
+    expect(p.get_by_role("link", name="건의 작성")).to_be_visible()
+    expect(row).to_have_count(0)
     guest.close()

@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.models import Answer, Participation, Response, Survey
 from app.models.suggestion import SuggestionReply
+from tests.board_helpers import submit
 from tests.conftest import make_slots
 from tests.integration.test_surveys import _answers, _published
 
@@ -16,7 +17,7 @@ def test_public_board_defaults_private_and_staff_only_replies(app, clients):
         body = {"category": "other", "content": content}
         if public:
             body["is_public"] = True
-        assert student.post("/api/suggestions", json=body).status_code == 201
+        assert submit(student, body).status_code == 201
     items = staff.get("/api/suggestions").json()
     private, public = sorted(items, key=lambda s: s["is_public"])
     board = student.get("/api/suggestions/public").json()
@@ -34,7 +35,7 @@ def test_public_board_defaults_private_and_staff_only_replies(app, clients):
 
 def test_suggestion_trash_restore_purge_and_permissions(app, clients):
     p, s = clients["prof"], clients["s1"]
-    s.post("/api/suggestions", json={"category": "other", "content": "public", "is_public": True})
+    submit(s, {"category": "other", "content": "public", "is_public": True})
     item = p.get("/api/suggestions").json()[0]
     path = f"/api/suggestions/{item['id']}"
     p.post(path + "/replies", json={"content": "reply"})

@@ -144,7 +144,6 @@ async function renderCalendarView(root, background = false) {
     h("div", { class: "page-head" }, h("h1", {}, "예약 관리")),
     todayPanel ||= staffToday(),
     viewSwitcher(root),
-    h("p", { class: "muted" }, "날짜의 숫자는 현재 예약된 학생 수입니다. 시간 칸에서 예약 학생 이름을 확인하고 누르면 상세 기록을 볼 수 있습니다."),
     calendarLegend(),
     h("button", { class: "btn small", onclick: () => { clearCalendarCache(); todayPanel = null; renderCalendarView(root).catch(errorToast); } }, "예약 현황 새로고침"),
     renderCalendar({ navigation: weekNav(weekStart, navigate), weekStart, selectedDay, slots: [...enhanced, ...lectures].sort((a,b) => a.start_at.localeCompare(b.start_at)), mobileView, dayCountMode: "booked",
@@ -222,7 +221,6 @@ export async function openNotification(root, booking, notification = {}) {
       booking.grade ? ` · ${booking.grade}학년` : "", ""),
     h("p", {}, "현재 상태: ", badge(booking.status === "completed" ? "상담 완료" : STATUS_LABEL[booking.status] || "상태 확인 필요", booking.status)),
     h("p", {}, h("strong", {}, fmtDateTimeRange(booking.slot.start_at, booking.slot.end_at))),
-    h("p", { class: "hint" }, "현재 예약 정보입니다."),
     booking.topic ? h("p", {}, `상담 주제: ${booking.topic}`) : null,
     notification.arrived_at ? h("small", { class: "muted" }, `알림 시각: ${fmtDateTime(notification.arrived_at)} (한국시간)`) : null);
   void modal(({ "새 상담 예약": "예약 접수 알림", "상담 예약 취소": "예약 취소 알림" })[notification.title] || notification.title || "예약 알림", body, [

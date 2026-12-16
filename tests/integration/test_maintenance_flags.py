@@ -16,7 +16,7 @@ def test_disabled_anonymous_features_fail_closed_for_every_role(tmp_path):
             assert client.get("/api/surveys/student/list").status_code == 503
             assert client.get("/api/surveys").status_code == 503
             assert client.get("/api/suggestions").status_code == 503
-            assert client.post("/api/suggestions", json={
+            assert client.post("/api/suggestions/anonymous", json={
                 "category": "other", "content": "should not be stored"}).status_code == 503
         db = app.state.SessionLocal()
         try:

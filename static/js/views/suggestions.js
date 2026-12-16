@@ -1,6 +1,5 @@
-// 익명 건의함: 학생 제출 / 교수자·관리자 열람
+// 교수자·관리자 건의함
 import { get, post, put } from "../api.js";
-import { can } from "../state.js";
 import { fmtDate } from "../time.js";
 import { STATUS_LABEL, badge, busy, empty, errorToast, field, h, mount, select, confirmAction, modal } from "../ui.js";
 import { analysisButton } from "./analysis.js";
@@ -19,16 +18,7 @@ async function confirmPermanent(title, message) {
   ])) === true;
 }
 
-export async function render(root) {
-  if (can("suggestion:read")) return inbox(root);
-  // Page title matches the menu label; the board is a section below the write action.
-  mount(root, h("div", { class: "page-head" }, h("h1", {}, "익명 건의"),
-    h("p", { class: "muted" }, "수업·과제·시설에 관한 의견을 계정과 연결하지 않고 전달합니다."),
-    h("a", { class: "btn primary", href: "/static/suggest.html" }, "익명 건의하기")));
-  const board = h("section", { class: "public-board" });
-  root.append(board);
-  await loadPublic(board);
-}
+export { inbox as render };
 
 async function inbox(root) {
   const version = ++inboxVersion;
@@ -55,7 +45,7 @@ async function inbox(root) {
   const order = select([["newest", "최근 접수일 먼저"], ["oldest", "오래된 접수일 먼저"]], filter.order);
   order.setAttribute("aria-label", "건의 정렬");
   const search = h("input", { type: "search", value: filter.query, maxlength: 200, autocomplete: "off",
-    placeholder: "건의 내용 검색", "aria-label": "건의 내용 검색" });
+    placeholder: "글 번호·제목·내용", "aria-label": "건의 내용 검색" });
   const reload = async () => { if (location.hash !== path || !root.isConnected) return; try { await inbox(root); } catch (e) { errorToast(e); } };
   const apply = () => { pageOffset = 0; filter = { ...filter, status: st.value, category: ct.value, order: order.value }; reload(); };
   order.addEventListener("change", apply);
@@ -135,7 +125,6 @@ async function inbox(root) {
     h("p", { class: "muted suggestion-counts" }, "유형별 건수 · ", CATS.map(([k, label]) => `${label} ${stats.by_category[k] || 0}`).join(" · ")),
     trash ? null : statusTabs,
     searchForm,
-    h("p", { class: "hint" }, "접수일 기준으로 정렬합니다. 익명성 보호를 위해 같은 날의 접수 순서는 표시하지 않습니다."),
     // Status already has quick tabs outside the trash; avoid a second status control there.
     h("div", { class: "filters" }, trash ? st : null, ct, order, aBtn),
     aBtn ? h("p", { class: "hint" }, "분석 범위 · 검색·필터와 관계없이 보관함과 휴지통을 제외한 전체 건의") : null,
@@ -166,9 +155,10 @@ function card(root, s, selection = null) {
     h("div", { class: "row" }, h("span", {}, h("span", { class: "suggestion-meta" }, CAT_LABEL[s.category]), " ", h("span", { class: "muted" }, fmtDate(s.submitted_on))),
       badge(s.status === "reviewed" ? "검토 중" : STATUS_LABEL[s.status], s.status)),
     h("div", { class: "suggestion-meta suggestion-scope" },
-      h("strong", {}, s.is_public ? "로그인 이용자 공개" : "비공개"),
+      h("strong", {}, s.board_number ? (s.is_public ? "전체 공개" : "비밀글") : s.is_public ? "로그인 이용자 공개" : "비공개"),
       s.is_public || s.can_reply_to_receipt ? h("span", {}, s.replies.length ? `답변 ${s.replies.length}개` : "미답변") : null,
       !s.is_public ? h("span", {}, notes.length ? `내부 메모 ${notes.length}개` : "내부 메모 없음") : null),
+    s.board_number ? h("h2", { class: "board-subject" }, "#" + s.board_number + " · " + s.title) : null,
     s.content.length > 160 ? h("div", {}, h("p", { class: "pre" }, s.content.slice(0, 160) + "…"),
       h("details", {}, h("summary", {}, "건의 내용 전체 보기"), h("p", { class: "pre" }, s.content)))
       : h("p", { class: "pre" }, s.content), s.replies.length ? replyList(s) : null,
@@ -196,15 +186,15 @@ function pager(refresh, hasNext) {
 
 function replyList(s) {
   return h("div", { class: "suggestion-replies" }, s.replies.map((r) => h("section", { class: "notice" },
-    h("strong", {}, s.is_public ? "교수자 답변" : "확인 링크에 표시되는 답변"), h("small", { class: "muted" }, ` · ${fmtDate(r.created_on)}`),
+    h("strong", {}, s.is_public ? "교수자 답변" : s.board_number ? "비밀글 답변" : "확인 링크에 표시되는 답변"), h("small", { class: "muted" }, ` · ${fmtDate(r.created_on)}`),
     h("p", { class: "pre" }, r.content))));
 }
 
 function composeButton(root, s, audience) {
   const [title, explanation, submit] = {
-    public: ["답변 달기", "모든 로그인 이용자에게 공개됩니다. 개인 상담 정보는 적지 마세요.", "공개 답변 등록"],
-    receipt: ["확인 링크로 답변", "확인 링크를 가진 사람은 누구나 이 답변을 볼 수 있습니다. 개인 상담 정보는 적지 마세요.", "답변 등록"],
-    staff: ["내부 메모", "교수자·관리자만 볼 수 있습니다. 확인 링크에 표시되지 않습니다.", "메모 저장"],
+    public: ["답변 달기", s.board_number ? "누구나 답변을 볼 수 있습니다. 개인정보를 적지 마세요." : "모든 로그인 이용자에게 공개됩니다. 개인 상담 정보는 적지 마세요.", "공개 답변 등록"],
+    receipt: s.board_number ? ["비밀글에 답변", "비밀번호를 아는 사람이 볼 수 있습니다. 개인정보를 적지 마세요.", "답변 등록"] : ["확인 링크로 답변", "확인 링크를 가진 사람은 누구나 이 답변을 볼 수 있습니다. 개인 상담 정보는 적지 마세요.", "답변 등록"],
+    staff: ["내부 메모", "교수자·관리자만 볼 수 있습니다. 작성자에게 표시되지 않습니다.", "메모 저장"],
   }[audience];
   const path = location.hash, version = inboxVersion;
   const current = () => root.isConnected && version === inboxVersion && path === location.hash;
@@ -255,26 +245,11 @@ function managementButtons(root, s) {
     finally { pending = false; }
   };
   return h("div", { class: "actions" }, trash ? [
-    h("button", { class: "btn", onclick: () => action("restore") }, "복원"),
+    s.withdrawn ? h("span", {class: "muted"}, "작성자 삭제 · 복원 불가") : h("button", { class: "btn", onclick: () => action("restore") }, "복원"),
     h("button", { class: "btn danger", onclick: () => action("purge") }, "영구 삭제"),
   ] : [
     s.is_public ? composeButton(root, s, "public") : composeButton(root, s, "staff"),
     !s.is_public && s.can_reply_to_receipt ? composeButton(root, s, "receipt") : null,
     h("button", { class: "btn danger", onclick: () => action("trash") }, "휴지통으로"),
   ]);
-}
-
-async function loadPublic(root) {
-  try {
-    const offset = pageOffset;
-    const rows = await get(`/api/suggestions/public?limit=${PAGE_SIZE + 1}&offset=${offset}`);
-    if (!root.isConnected || offset !== pageOffset) return;
-    if (!rows.length && offset) { pageOffset -= PAGE_SIZE; return loadPublic(root); }
-    const list = rows.slice(0, PAGE_SIZE);
-    mount(root, h("h2", {}, "공개 건의 게시판"), h("p", { class: "muted" }, "작성자가 공개를 선택한 건의입니다. 모든 로그인 이용자가 볼 수 있으며 교수자·관리자만 답변합니다."),
-      list.length ? h("div", { class: "cards" }, list.map((s) => h("article", { class: "card" },
-        h("div", { class: "row" }, h("span", { class: "suggestion-meta" }, CAT_LABEL[s.category]), badge(s.replies.length ? "답변 완료" : "접수")),
-        h("p", { class: "pre" }, s.content), replyList(s)))) : empty("공개된 건의가 없습니다."),
-      pager(() => loadPublic(root), rows.length > PAGE_SIZE));
-  } catch (e) { mount(root, h("p", { class: "error-box" }, e.message)); }
 }

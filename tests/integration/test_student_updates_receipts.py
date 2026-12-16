@@ -49,11 +49,12 @@ def test_self_booking_does_not_raise_staff_update(clients):
 
 
 def test_anonymous_receipt_private_reply_and_trash(app, clients):
+    from tests.board_helpers import legacy
+
     guest = TestClient(app)
-    r = guest.post('/api/suggestions/anonymous', headers={'X-Anonymous-Submit': '1'},
-                   json={'category': 'other', 'content': '비공개 질문'})
-    assert r.status_code == 201, r.text
-    token = r.json()['receipt_token']
+    with app.state.SessionLocal.begin() as db:
+        token = legacy(db, "비공개 질문")
+
     assert len(token) == 43
     result = guest.post('/api/suggestions/receipt', json={'token': token})
     assert result.status_code == 200 and result.headers['cache-control'] == 'no-store'

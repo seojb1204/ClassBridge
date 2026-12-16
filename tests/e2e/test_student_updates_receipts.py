@@ -15,13 +15,8 @@ def test_private_receipt_roundtrip(server, browser, viewport):  # noqa: F811
     context = browser.new_context(viewport=viewport)
     p = context.new_page()
     try:
-        p.goto(base + '/static/suggest.html')
-        p.get_by_label('내용', exact=True).fill('비공개 답변 경로 확인')
-        p.get_by_role('button', name='익명으로 제출').click()
-        expect(p.get_by_role('heading', name='건의가 접수되었습니다')).to_be_visible()
-        url = p.get_by_label('내 건의 확인 링크').input_value()
-        assert '#receipt=' in url
-        p.get_by_role('link', name='내 건의 확인', exact=True).click()
+        from tests.board_helpers import receipt
+        p.goto(receipt(server, '비공개 답변 경로 확인'))
         expect(p.get_by_role('heading', name='내 건의 확인')).to_be_visible()
         expect(p.get_by_text('비공개 답변 경로 확인', exact=True)).to_be_visible()
         p.reload()

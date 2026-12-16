@@ -63,7 +63,10 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
     request(prof, "POST", f"/api/surveys/{sid}/publish")
     student = Session(browser, base, "scan@test.ac.kr", MOBILE, service_workers="block")
     admin = Session(browser, base, "admin@test.ac.kr", {"width": 768, "height": 1024}, service_workers="block")
-    request(student, "POST", "/api/suggestions", {"category": "other", "content": "시간표 문의"})
+    guest = browser.new_context()
+    assert guest.request.post(base + "/api/suggestions/anonymous", headers={"X-Anonymous-Submit":"1"},
+        data={"category":"other","content":"시간표 문의","title":"시간표","pin":"039182","is_public":False}).ok
+    guest.close()
     ticket = request(student, "POST", "/api/support/tickets", {
         "category": "help", "title": "상담 이용 문의", "content": "처리 결과는 어디에서 확인하나요?",
     })
@@ -79,7 +82,7 @@ def test_accessibility_of_student_staff_and_admin_journeys(server, browser):  # 
         student.go("/my-bookings")
 
     def writer():
-        student.page.goto(base + "/static/suggest.html")
+        student.page.goto(base + "/static/suggest.html#write")
         student.page.locator(".suggestion-writer").wait_for()
 
     def student_week():

@@ -294,7 +294,7 @@ export async function renderAudit(root) {
   }
   action.addEventListener("change", () => load());
   mount(root, h("div", { class: "page-head" }, h("h1", {}, "관리 작업 이력")),
-    h("p", { class: "muted" }, "한국 시간 기준입니다. 익명 설문 응답·건의 제출은 기록되지 않습니다. 오류 문의 시 작업 코드를 함께 알려주세요."),
+    h("p", { class: "muted" }, "한국 시간 기준 · 익명 설문 응답과 건의 제출은 기록되지 않습니다."),
     h("div", { class: "filters audit-filters" }, action,
       h("button", { class: "btn small", onclick: () => load() }, "새로고침"), count), table, more);
   await load();

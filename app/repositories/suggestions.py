@@ -20,7 +20,9 @@ def search(db: Session, status: str | None, category: str | None, limit: int, of
     date_order = Suggestion.submitted_on.asc() if order == "oldest" else Suggestion.submitted_on.desc()
     stmt = select(Suggestion).order_by(date_order, Suggestion.id).limit(limit).offset(offset)
     if query.strip():
-        stmt = stmt.where(Suggestion.content.contains(query.strip(), autoescape=True))
+        stmt = stmt.where(Suggestion.content.contains(query.strip(), autoescape=True) |
+                          Suggestion.title.contains(query.strip(), autoescape=True) |
+                          (Suggestion.board_number == query.strip()))
     stmt = stmt.where(Suggestion.deleted_on.is_not(None) if trash else Suggestion.deleted_on.is_(None))
     if public_only:
         stmt = stmt.where(Suggestion.is_public.is_(True))

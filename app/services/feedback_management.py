@@ -26,6 +26,8 @@ def manage_suggestion(db, actor, sid, action, confirmation=""):
     if action == "trash":
         item.deleted_on = kst_date(utcnow())
     elif action == "restore":
+        if item.withdrawn:
+            raise Conflict("작성자가 삭제한 건의는 복원할 수 없습니다.")
         item.deleted_on = None
     elif action == "purge":
         if confirmation != "영구 삭제":
@@ -79,7 +81,7 @@ def reply(db, actor, sid, content, audience=None):
         audience = "public" if item.is_public else "staff"
     if audience not in ({"public"} if item.is_public else {"staff", "receipt"}):
         raise BadRequest("건의의 공개 범위에 맞는 답변 방식을 선택해 주세요")
-    if audience == "receipt" and not item.receipt_hash:
+    if audience == "receipt" and not (item.receipt_hash or item.board_number):
         raise Conflict("확인 링크가 없는 과거 건의입니다. 내부 메모만 남길 수 있습니다")
     result = SuggestionReply(id=str(uuid4()), suggestion_id=sid,
                              content=clean_content(content), created_on=kst_date(utcnow()), audience=audience)

@@ -74,12 +74,12 @@ def test_role_counts_and_navigation(accounts, browser, role, width):  # noqa: F8
         elif role == 'prof':
             assert p.locator('#nav a[href="#/admin/users"]').count() == 0
         else:
-            expect(p.locator('#nav').get_by_role('link', name='익명 건의', exact=True)).to_be_visible()
+            expect(p.locator('#nav').get_by_role('link', name='익명 건의', exact=True)).to_have_count(0)
             assert p.locator('#nav a[href="#/slots"]').count() == 0
         s.shot(f'role-audit-menu-{role}-{width}')
         p.locator('#nav').press('Escape')
         expect(p.get_by_role('button', name='더보기 메뉴')).to_have_attribute('aria-expanded', 'false')
-    routes = ['/my-bookings', '/surveys', '/suggestions', '/help'] if role == 'student' else [
+    routes = ['/my-bookings', '/surveys', '/help'] if role == 'student' else [
         '/bookings', '/slots/new', '/staff/insights', '/surveys', '/suggestions', '/personal', '/help']
     if role == 'admin':
         routes += ['/admin/users', '/admin/settings', '/admin/audit']

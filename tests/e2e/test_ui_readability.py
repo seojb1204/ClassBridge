@@ -17,24 +17,22 @@ def test_guest_writer_keeps_privacy_visible_and_limits_width(server, browser, vi
     page.locator('.login-box').wait_for()
     assert page.locator('body').evaluate('e => e.scrollWidth <= innerWidth')
     page.screenshot(path=str(SHOTS / f'polish_login_{viewport["width"]}.png'), full_page=True)
-    page.get_by_role('link', name='로그인 없이 익명 건의하기').click()
+    page.get_by_role('link', name='익명 건의함').click()
+    page.get_by_role('link', name='건의 작성').click()
     writer = page.get_by_role('region', name='익명 건의 작성')
     writer.wait_for()
     assert writer.bounding_box()['width'] <= 740
-    assert page.locator('.privacy-summary').is_visible()
-    assert '작성자가 추측될 수 있습니다' in page.locator('.privacy-summary').inner_text()
-    # Guests cannot publish: no visibility choice, private-only notice instead.
-    assert page.get_by_label('공개 범위').count() == 0
-    assert '게시판에 공개되지 않습니다' in page.locator('.guest-visibility').inner_text()
+    assert '누구나' in page.locator('.board-scope').inner_text()
+    page.get_by_label("비밀글 설정").check()
+    assert '비밀번호' in page.locator('.board-scope').inner_text()
     detail = page.locator('.help-details')
     assert detail.get_attribute('open') is None
     detail.locator('summary').click()
     assert detail.get_attribute('open') is not None
-    assert detail.get_by_text('새 건의 접수 즉시', exact=False).is_visible()
+    assert detail.get_by_text('접수 즉시', exact=False).is_visible()
     detail.locator('summary').click()
-    assert page.locator('.privacy-summary').is_visible()
+    assert page.locator('.board-scope').is_visible()
     page.get_by_label('내용', exact=True).fill('가상 화면 점검 내용')
-    assert page.locator('.writer-actions small').inner_text() == f'{len("가상 화면 점검 내용")} / 2000'
     assert page.locator('body').evaluate('e => e.scrollWidth <= innerWidth')
     page.screenshot(path=str(SHOTS / f'polish_writer_{viewport["width"]}.png'), full_page=True)
     ctx.close()  # Do not submit even to the test server in this visual pass.

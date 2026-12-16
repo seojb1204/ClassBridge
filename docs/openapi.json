@@ -2831,22 +2831,22 @@
     }
    }
   },
-  "/api/suggestions": {
+  "/api/suggestions/anonymous": {
    "post": {
     "tags": [
      "suggestions"
     ],
-    "summary": "Submit",
-    "operationId": "submit_api_suggestions_post",
+    "summary": "Submit Anonymous",
+    "operationId": "submit_anonymous_api_suggestions_anonymous_post",
     "requestBody": {
-     "required": true,
      "content": {
       "application/json": {
        "schema": {
         "$ref": "#/components/schemas/SuggestionIn"
        }
       }
-     }
+     },
+     "required": true
     },
     "responses": {
      "201": {
@@ -2868,7 +2868,146 @@
       }
      }
     }
-   },
+   }
+  },
+  "/api/suggestions/board": {
+   "get": {
+    "tags": [
+     "suggestions"
+    ],
+    "summary": "Board List",
+    "operationId": "board_list_api_suggestions_board_get",
+    "parameters": [
+     {
+      "name": "offset",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "integer",
+       "maximum": 1000000,
+       "minimum": 0,
+       "default": 0,
+       "title": "Offset"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/suggestions/board/read": {
+   "post": {
+    "tags": [
+     "suggestions"
+    ],
+    "summary": "Read Post",
+    "operationId": "read_post_api_suggestions_board_read_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/BoardNumber"
+         },
+         {
+          "$ref": "#/components/schemas/Unlock"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/suggestions/board/change": {
+   "post": {
+    "tags": [
+     "suggestions"
+    ],
+    "summary": "Change Post",
+    "operationId": "change_post_api_suggestions_board_change_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/Edit"
+         },
+         {
+          "$ref": "#/components/schemas/Withdraw"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/suggestions": {
    "get": {
     "tags": [
      "suggestions"
@@ -2967,45 +3106,6 @@
          },
          "title": "Response Search Api Suggestions Get"
         }
-       }
-      }
-     },
-     "422": {
-      "description": "Validation Error",
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      }
-     }
-    }
-   }
-  },
-  "/api/suggestions/anonymous": {
-   "post": {
-    "tags": [
-     "suggestions"
-    ],
-    "summary": "Submit Anonymous",
-    "operationId": "submit_anonymous_api_suggestions_anonymous_post",
-    "requestBody": {
-     "content": {
-      "application/json": {
-       "schema": {
-        "$ref": "#/components/schemas/SuggestionIn"
-       }
-      }
-     },
-     "required": true
-    },
-    "responses": {
-     "201": {
-      "description": "Successful Response",
-      "content": {
-       "application/json": {
-        "schema": {}
        }
       }
      },
@@ -5207,6 +5307,21 @@
     ],
     "title": "AuditOut"
    },
+   "BoardNumber": {
+    "properties": {
+     "number": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{7}$",
+      "title": "Number"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "number"
+    ],
+    "title": "BoardNumber"
+   },
    "BookingCancelIn": {
     "properties": {
      "expected_slot_id": {
@@ -5539,6 +5654,64 @@
      "endpoint"
     ],
     "title": "DeviceIn"
+   },
+   "Edit": {
+    "properties": {
+     "number": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{7}$",
+      "title": "Number"
+     },
+     "pin": {
+      "type": "string",
+      "pattern": "^[0-9]{6}$",
+      "title": "Pin"
+     },
+     "action": {
+      "type": "string",
+      "const": "edit",
+      "title": "Action"
+     },
+     "revision": {
+      "type": "integer",
+      "maximum": 9.223372036854776e+18,
+      "minimum": -9.223372036854776e+18,
+      "title": "Revision"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 100,
+      "title": "Title"
+     },
+     "content": {
+      "type": "string",
+      "maxLength": 4000,
+      "title": "Content"
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "lecture",
+       "assignment",
+       "exam",
+       "facility",
+       "other"
+      ],
+      "title": "Category"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "number",
+     "pin",
+     "action",
+     "revision",
+     "title",
+     "content",
+     "category"
+    ],
+    "title": "Edit"
    },
    "EmailDelivery": {
     "properties": {
@@ -7052,6 +7225,50 @@
       "type": "array",
       "title": "Replies"
      },
+     "board_number": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Board Number"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "withdrawn": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Withdrawn"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Revision"
+     },
      "can_reply_to_receipt": {
       "type": "boolean",
       "title": "Can Reply To Receipt"
@@ -7073,6 +7290,10 @@
      "status",
      "is_public",
      "deleted_on",
+     "board_number",
+     "title",
+     "withdrawn",
+     "revision",
      "can_reply_to_receipt",
      "internal_notes"
     ],
@@ -7356,16 +7577,29 @@
       "maxLength": 4000,
       "title": "Content"
      },
+     "title": {
+      "type": "string",
+      "maxLength": 100,
+      "title": "Title"
+     },
+     "pin": {
+      "type": "string",
+      "pattern": "^[0-9]{6}$",
+      "title": "Pin"
+     },
      "is_public": {
       "type": "boolean",
-      "title": "Is Public",
-      "default": false
+      "title": "Is Public"
      }
     },
+    "additionalProperties": false,
     "type": "object",
     "required": [
      "category",
-     "content"
+     "content",
+     "title",
+     "pin",
+     "is_public"
     ],
     "title": "SuggestionIn"
    },
@@ -8202,6 +8436,27 @@
     ],
     "title": "TicketIn"
    },
+   "Unlock": {
+    "properties": {
+     "number": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{7}$",
+      "title": "Number"
+     },
+     "pin": {
+      "type": "string",
+      "pattern": "^[0-9]{6}$",
+      "title": "Pin"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "number",
+     "pin"
+    ],
+    "title": "Unlock"
+   },
    "UserOut": {
     "properties": {
      "id": {
@@ -8361,6 +8616,40 @@
      "type"
     ],
     "title": "ValidationError"
+   },
+   "Withdraw": {
+    "properties": {
+     "number": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{7}$",
+      "title": "Number"
+     },
+     "pin": {
+      "type": "string",
+      "pattern": "^[0-9]{6}$",
+      "title": "Pin"
+     },
+     "action": {
+      "type": "string",
+      "const": "delete",
+      "title": "Action"
+     },
+     "revision": {
+      "type": "integer",
+      "maximum": 9.223372036854776e+18,
+      "minimum": -9.223372036854776e+18,
+      "title": "Revision"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "number",
+     "pin",
+     "action",
+     "revision"
+    ],
+    "title": "Withdraw"
    },
    "app__routers__suggestions__ReplyIn": {
     "properties": {

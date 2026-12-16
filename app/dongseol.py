@@ -74,6 +74,13 @@ class Broker:
             path=request.url.path
             if path=='/auth/dongseol/status':
                 return JSONResponse({'enabled':True},headers={'Cache-Control':'no-store'})
+            # Never probe the broker with a writer or receipt holder's cookie.
+            route = path.rstrip("/")
+            if (route.startswith("/api/suggestions/board/") or route in {
+                "/api/suggestions/anonymous", "/api/suggestions/receipt", "/api/suggestions/board"
+            } or (route == "/api/suggestions" and request.method == "POST")
+                    or (route == "/api/auth/config" and request.headers.get("X-Anonymous-Check") == "1")):
+                return await call_next(request)
             raw=request.cookies.get(self.cookie)
             local=digest(raw) if raw else None
             try:

@@ -245,7 +245,7 @@ function createForm(seed, defaultBreak) {
   const progress = h("div", { class: "registration-error", role: "status" });
   const form = h("form", { class: "grid-form" },
     h("div", { class: "field wide" }, field("한 문장으로 입력", sentence), applySentence, interpreted),
-    field("날짜(시작일)", date, "달력에서 날짜를 선택하세요. 주말에는 등록할 수 없습니다."), field("시작", start), field("종료", end),
+    field("날짜(시작일)", date, "주말에는 등록할 수 없습니다."), field("시작", start), field("종료", end),
     field("1회 시간(분)", dur), field("휴식(분)", brk), field("유형", kind), field("정원", cap),
     field("반복 방식", repeat), repeatWeeks, dates.element,
     field("장소", loc), instructions, h("div", { class: "field wide" }, progress, btn));

@@ -54,7 +54,7 @@ function registerRoutes() {
     route("/surveys/edit/:id", "survey:manage", editor.render);
     route("/surveys/results/:id", "survey:results", surveys.renderResults);
   }
-  if (feature("suggestions")) route("/suggestions", null, suggestions.render, can("suggestion:read") ? "건의함" : "익명 건의");
+  if (feature("suggestions") && can("suggestion:read")) route("/suggestions", "suggestion:read", suggestions.render, "건의함");
   route("/help", "slot:view", support.renderHome);
   route("/help/new", "slot:view", support.renderNew);
   route("/help/mine", "slot:view", (root) => support.renderList(root));

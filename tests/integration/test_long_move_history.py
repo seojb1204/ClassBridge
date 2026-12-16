@@ -37,7 +37,9 @@ def check_move_history(app, cfg):
     with pytest.raises(RuntimeError, match="변경 이력"):
         command.downgrade(cfg, "0016")
     with engine.connect() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0017"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == (
+            "0018" if engine.dialect.name == "postgresql" else "0017"
+        )
         assert conn.scalar(text("SELECT detail FROM booking_events WHERE id=:id"), {"id": update["id"]}) == saved
         if conn.dialect.name == "sqlite":
             assert conn.exec_driver_sql("PRAGMA foreign_key_check").all() == []

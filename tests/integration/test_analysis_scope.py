@@ -6,6 +6,7 @@ from sqlalchemy import event
 
 from app.infra.ai_client import AnthropicClient, ExternalAIError, scrub
 from app.services import analysis_service
+from tests.board_helpers import submit
 
 
 @pytest.mark.parametrize("source", ["suggestions", "survey"])
@@ -29,7 +30,7 @@ def test_disabled_feedback_cannot_be_loaded_by_analysis(app, clients, monkeypatc
 def test_only_eligible_text_reaches_a_fake_adapter_and_no_connection_stays_open(app, clients):
     staff, student = clients["prof"], clients["s1"]
     for label in ("분석 대상", "보관함 내용", "휴지통 내용"):
-        assert student.post("/api/suggestions", json={"category": "other", "content": label}).status_code == 201
+        assert submit(student, {"category": "other", "content": label}).status_code == 201
     data = {r["content"]: r["id"] for r in staff.get("/api/suggestions").json()}
     assert staff.put(f"/api/suggestions/{data['보관함 내용']}/status", json={"status": "archived"}).status_code == 200
     assert staff.post(f"/api/suggestions/{data['휴지통 내용']}/trash").status_code == 204

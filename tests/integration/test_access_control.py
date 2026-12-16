@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 
 from tests.conftest import login, make_slots
 
-PUBLIC = {"/api/suggestions/receipt", "/api/suggestions/anonymous", "/api/site/qr.svg", "/api/site/qr.png",
+PUBLIC = {"/api/suggestions/board", "/api/suggestions/board/read", "/api/suggestions/board/change",
+          "/api/suggestions/receipt", "/api/suggestions/anonymous", "/api/site/qr.svg", "/api/site/qr.png",
           "/api/auth/config",
           "/api/public-surveys/{token}", "/api/public-surveys/{token}/responses"}
 
@@ -133,10 +134,12 @@ def test_client_side_role_tampering_has_no_effect(app, clients):
 def test_csrf_required_for_mutations(clients):
     s = clients["s1"]
     token = s.headers.pop("X-CSRF-Token")
-    r = s.post("/api/suggestions", json={"category": "other", "content": "x"})
+    r = s.post("/auth/logout")
     assert r.status_code == 403 and r.json()["error"] == "csrf"
     s.headers["X-CSRF-Token"] = token
-    assert s.post("/api/suggestions", json={"category": "other", "content": "x"}).status_code == 201
+    assert "suggestion:submit" not in s.me["permissions"]
+    assert s.post("/api/suggestions", json={"category": "other", "content": "x"}).status_code == 405
+    assert s.post("/auth/logout").status_code == 200
 
 
 def test_authenticated_read_from_stale_tab_never_returns_another_accounts_data(clients):

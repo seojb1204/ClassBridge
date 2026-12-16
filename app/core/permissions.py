@@ -14,7 +14,6 @@ class P(str, Enum):
     # 학생
     BOOKING_SELF = "booking:self"
     SURVEY_RESPOND = "survey:respond"
-    SUGGESTION_SUBMIT = "suggestion:submit"
     # 교수자
     SLOT_MANAGE = "slot:manage"
     BOOKING_MANAGE = "booking:manage"
@@ -33,7 +32,7 @@ class P(str, Enum):
     SUPPORT_MANAGE = "support:manage"
 
 
-STUDENT = frozenset({P.SLOT_VIEW, P.BOOKING_SELF, P.SURVEY_RESPOND, P.SUGGESTION_SUBMIT})
+STUDENT = frozenset({P.SLOT_VIEW, P.BOOKING_SELF, P.SURVEY_RESPOND})
 
 PROFESSOR = frozenset({
     P.SLOT_VIEW, P.SLOT_MANAGE, P.BOOKING_MANAGE, P.CONSULT_NOTE,

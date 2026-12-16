@@ -12,6 +12,7 @@ from app.models import AuthSession, Booking, Notification, PushSubscription, Slo
 from app.services import auto_complete
 from app.services.notifications import next_worker_delay
 from app.timeutil import KST
+from tests.board_helpers import submit
 from tests.conftest import future_day, make_slots
 from tests.integration.test_notifications import enable as enable_mail
 from tests.integration.test_push import enable as enable_push
@@ -70,7 +71,7 @@ def test_only_relevant_successful_writes_wake_workers(app, clients):
     assert signals() == (2, 3)
     assert admin.put(f"/api/admin/staff-reminders/{reminder['id']}/cancel").status_code == 200
     assert signals() == (2, 4)
-    assert s.post("/api/suggestions", json={"category": "other", "content": "개선 요청"}).status_code == 201
+    assert submit(s, {"category": "other", "content": "개선 요청"}).status_code == 201
     assert signals() == (2, 5)
 
 

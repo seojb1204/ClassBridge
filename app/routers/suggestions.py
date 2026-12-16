@@ -1,25 +1,25 @@
 from __future__ import annotations
 
 import hashlib
-import hmac
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.abuse import address_key
 from app.core.auth import SESSION_COOKIE, Principal, require
-from app.core.client_ip import client_address
 from app.core.errors import Forbidden, NotFound
 from app.core.features import require_suggestions as feature_on
 from app.core.permissions import P
-from app.db import get_db, utcnow
+from app.db import get_db
 from app.models.suggestion import Suggestion, SuggestionReply
 from app.repositories import suggestions as repo
 from app.schemas.inputs import DbInt, DbText, InputModel
 from app.services import feedback_management as management
+from app.services import suggestion_board as board
 from app.services import suggestion_service as svc
 
 router = APIRouter(prefix="/api/suggestions", tags=["suggestions"])
@@ -27,9 +27,13 @@ Category = Literal["lecture", "assignment", "exam", "facility", "other"]
 
 
 class SuggestionIn(InputModel):
+    model_config = {"extra": "forbid"}
+
     category: Category
     content: str = Field(max_length=4000)
-    is_public: bool = False
+    title: str = Field(max_length=100)
+    pin: str = Field(pattern=r"^[0-9]{6}$", strict=True, repr=False)
+    is_public: bool = Field(strict=True)
 
 
 class ReplyOut(BaseModel):
@@ -63,35 +67,102 @@ class InternalNoteOut(ReplyOut):
 
 
 class StaffSuggestionOut(SuggestionOut):
+    board_number: str | None
+    title: str | None
+    withdrawn: bool | None
+    revision: int | None
     can_reply_to_receipt: bool
     internal_notes: list[InternalNoteOut]
 
 
-@router.post("", status_code=201, dependencies=[Depends(feature_on)])
-def submit(body: SuggestionIn, request: Request, p: Principal = Depends(require(P.SUGGESTION_SUBMIT)),
-           db: Session = Depends(get_db)):
-    st = request.app.state
-    token = svc.submit(db, st.suggestion_limiter, st.settings.secret_key, p.user, body.category, body.content,
-               is_public=body.is_public)
-    return {"ok": True, "message": "건의가 익명으로 접수되었습니다", "receipt_token": token}
+class BoardNumber(InputModel):
+    number: str = Field(pattern=r"^[1-9][0-9]{7}$")
+
+    model_config = {"extra": "forbid"}
+
+
+class Unlock(BoardNumber):
+    pin: str = Field(pattern=r"^[0-9]{6}$", strict=True, repr=False)
+
+
+class Edit(Unlock):
+    action: Literal["edit"]
+    revision: DbInt = Field(ge=1)
+    title: str = Field(max_length=100)
+    content: str = Field(max_length=4000)
+    category: Category
+
+
+class Withdraw(Unlock):
+    action: Literal["delete"]
+    revision: DbInt = Field(ge=1)
+
+
+def reject_session(request):
+    if any(key in request.cookies for key in {SESSION_COOKIE, "cb_session", "__Host-ds_class"}) or any(
+        key in request.headers for key in ("authorization", "x-csrf-token")
+    ):
+        raise Forbidden("로그인 정보가 포함되어 중단했습니다. 비공개 창에서 다시 열어 주세요.")
+
+
+def guest_request(request):
+    reject_session(request)
+    if request.headers.get("X-Anonymous-Submit") != "1":
+        raise Forbidden("익명 건의 화면을 다시 열어 주세요.")
 
 
 @router.post("/anonymous", status_code=201, dependencies=[Depends(feature_on)])
 def submit_anonymous(body: SuggestionIn, request: Request, db: Session = Depends(get_db)):
-    if SESSION_COOKIE in request.cookies or request.headers.get("X-Anonymous-Submit") != "1":
-        raise Forbidden("익명 건의 화면을 다시 열어 주세요")
-    if body.is_public:
-        # Without an account there is no accountability for public posts: guests may
-        # only send private suggestions. Logged-in users can still choose public.
-        raise Forbidden("로그인하지 않은 건의는 교수자·관리자에게만 전달됩니다. 공개 게시는 로그인 후 이용해 주세요.",
-                        code="guest_public_forbidden")
+    guest_request(request)
     state = request.app.state
-    address = client_address(request, state.settings.trusted_proxy_hops)
-    key = hmac.new(state.settings.secret_key.encode(), address.encode(), hashlib.sha256).hexdigest()
-    state.guest_suggestion_limiter.hit(key)
-    token = svc.save(db, body.category, svc.clean_content(body.content), False, utcnow())
-    return {"ok": True, "message": "건의가 익명으로 접수되었습니다", "receipt_token": token}
+    state.guest_suggestion_limiter.hit(address_key(request, "board-submit"))
+    number = board.create(db, body, state.settings.secret_key)
+    return {"ok": True, "number": number}
 
+
+@router.get("/board", dependencies=[Depends(feature_on)])
+def board_list(request: Request, offset: int = Query(0, ge=0, le=1000000),
+               db: Session = Depends(get_db)):
+    reject_session(request)
+    rows = db.execute(select(
+        Suggestion.board_number.label("number"), Suggestion.submitted_on, Suggestion.is_public,
+        case((Suggestion.is_public.is_(True), Suggestion.title)).label("title"),
+        Suggestion.status, board.visible_reply().label("answered"),
+    ).where(Suggestion.board_number.is_not(None), Suggestion.deleted_on.is_(None))
+        .order_by(Suggestion.submitted_on.desc(), Suggestion.board_number).offset(offset).limit(21)).mappings().all()
+    return {"items": [dict(row) for row in rows[:20]], "more": len(rows) > 20}
+
+
+def authorize_board(request, db, body):
+    state = request.app.state
+    state.board_pin_limiter.hit(address_key(request, "board-pin"))
+    return board.authorize(db, body, state.settings.secret_key)
+
+
+@router.post("/board/read", dependencies=[Depends(feature_on)])
+def read_post(body: BoardNumber | Unlock, request: Request, db: Session = Depends(get_db)):
+    guest_request(request)
+    if isinstance(body, Unlock):
+        item = authorize_board(request, db, body)
+    else:
+        item = board.load(db, body.number)
+        if not item.is_public:
+            raise Forbidden("비밀글 비밀번호를 입력해 주세요.", code="private_post")
+    visible = visible_items(db, [item])[0]
+    result = dict(number=item.board_number, title=item.title, revision=item.revision,
+                  **visible.model_dump(exclude={"id", "deleted_on", "replies"}),
+                  replies=[r.model_dump(exclude={"id"}) for r in visible.replies])
+    if isinstance(body, Unlock):
+        db.commit()
+    return result
+
+
+@router.post("/board/change", dependencies=[Depends(feature_on)])
+def change_post(body: Edit | Withdraw, request: Request, db: Session = Depends(get_db)):
+    guest_request(request)
+    item = authorize_board(request, db, body)
+    board.update(db, item, body)
+    return {"ok": True}
 
 @router.get("", response_model=list[StaffSuggestionOut], dependencies=[Depends(feature_on)])
 def search(status: DbText | None = None, category: DbText | None = None, limit: int = 100, offset: DbInt = 0,
@@ -140,7 +211,8 @@ def _rows(ids):
 def staff_items(db, items):
     result = {item.id: StaffSuggestionOut(
         **SuggestionOut.model_validate(item).model_dump(),
-        can_reply_to_receipt=not item.is_public and bool(item.receipt_hash), internal_notes=[],
+        board_number=item.board_number, title=item.title, withdrawn=item.withdrawn, revision=item.revision,
+        can_reply_to_receipt=not item.is_public and bool(item.receipt_hash or item.board_number), internal_notes=[],
     ) for item in items}
     if result:
         for row in db.scalars(_rows(list(result))):
@@ -158,7 +230,7 @@ def visible_items(db, items):
     result = {item.id: SuggestionOut.model_validate(item) for item in items}
     if result:
         public_ids = [item.id for item in items if item.is_public]
-        private_ids = [item.id for item in items if not item.is_public and item.receipt_hash]
+        private_ids = [item.id for item in items if not item.is_public and (item.receipt_hash or item.board_number)]
         visible = or_(
             SuggestionReply.suggestion_id.in_(public_ids) &
             or_(SuggestionReply.audience.is_(None), SuggestionReply.audience == "public"),
@@ -241,7 +313,8 @@ class ReceiptIn(InputModel):
 
 
 @router.post("/receipt", response_model=SuggestionOut, dependencies=[Depends(feature_on)])
-def receipt(body: ReceiptIn, response: Response, db: Session = Depends(get_db)):
+def receipt(body: ReceiptIn, request: Request, response: Response, db: Session = Depends(get_db)):
+    reject_session(request)
     # Bearer capability in request body, never URL/access log. No account lookup.
     response.headers["Cache-Control"] = "no-store"
     item = db.scalar(select(Suggestion).where(

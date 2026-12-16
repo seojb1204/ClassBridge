@@ -98,8 +98,10 @@ KO = {
     "surveys.submit": "로그인형 설문 응답. 참여 여부와 답변 분리",
     "public_surveys.read": "익명 설문 문항·참여 여부와 설문용 CSRF 토큰",
     "public_surveys.submit": "링크형 익명 설문 응답. 전용 쿠키와 헤더 필요",
-    "suggestions.submit": "학생 계정에서 익명 건의 제출. 공개 여부 선택",
-    "suggestions.submit_anonymous": "로그인 쿠키 없이 비공개 건의 제출",
+    "suggestions.submit_anonymous": "로그인 없이 6자리 비밀번호로 공개글 또는 비밀글 등록",
+    "suggestions.board_list": "새 게시판 · 비밀글 제목과 본문은 제외",
+    "suggestions.read_post": "공개글 또는 비밀번호를 확인한 비밀글 조회",
+    "suggestions.change_post": "글 번호와 비밀번호 확인 후 수정 또는 삭제",
     "suggestions.search": "관리용 건의 목록과 필터",
     "suggestions.search_content": "요청 본문으로 건의 검색",
     "suggestions.stats": "건의 통계",
@@ -147,7 +149,8 @@ SPECIAL_ACCESS = {
     "auth.google_login": "공개", "auth.google_callback": "OAuth 상태 확인", "auth.dev_login": "개발 설정",
     "auth.privacy_notice": "표시 설정", "auth.auth_config": "공개",
     "site_share.site_qr": "공개", "site_share.site_qr_png": "공개",
-    "suggestions.submit_anonymous": "비로그인", "suggestions.receipt": "확인 토큰",
+    "suggestions.board_list": "비로그인", "suggestions.read_post": "비밀글 비밀번호",
+    "suggestions.change_post": "글 비밀번호", "suggestions.submit_anonymous": "비로그인", "suggestions.receipt": "확인 토큰",
     "public_surveys.read": "설문 토큰", "public_surveys.submit": "설문 토큰·전용 쿠키",
 }
 

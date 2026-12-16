@@ -6,7 +6,8 @@ from sqlalchemy import func, select
 from app.infra.gmail import message_for
 from app.models import Notification, Suggestion, User
 from app.models.inbox import InboxNotification
-from app.services import suggestion_notifications, suggestion_service
+from app.services import suggestion_notifications
+from tests import board_helpers as suggestion_service
 from tests.conftest import PROF
 
 NOW = datetime(2026, 11, 13, 1, 2, 43, tzinfo=timezone.utc)

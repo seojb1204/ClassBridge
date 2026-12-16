@@ -122,7 +122,7 @@ async function draw(root, revealDay = false, background = false) {
       ? h("details", {class: "other-available-days"}, h("summary", {}, "다른 예약 가능 날짜"), dates)
       : dates) : null,
     h("details", { class: "booking-guide" }, h("summary", {}, "예약 방법·마감 시간"),
-      h("p", {}, `‘예약 가능’ 시간을 눌러 예약하세요. 앞으로 ${policy.booking_window_days}일 이내 상담을 ` +
+      h("p", {}, `앞으로 ${policy.booking_window_days}일 이내 상담을 ` +
         `시작 ${policy.booking_deadline_minutes}분 전까지 신규 예약할 수 있습니다. 기존 예약의 시간 변경에는 이 ${policy.booking_window_days}일 범위 제한이 없습니다. 취소·변경은 시작 ${policy.booking_deadline_minutes}분 전까지 가능합니다. 변경할 때는 기존 상담과 새 상담 모두 이 마감을 충족해야 합니다.`)),
   );
   if (background) {

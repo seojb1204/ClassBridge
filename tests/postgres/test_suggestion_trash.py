@@ -45,3 +45,22 @@ def test_selected_delete_vs_restore_is_atomic(pg_app):  # noqa: F811
         if outcomes[1] == 'ok':
             assert db.get(Suggestion, ids[0]).deleted_on is None
             assert db.get(Suggestion, ids[1]).deleted_on is not None
+
+
+def test_five_concurrent_failures_lock_one_post(pg_app):  # noqa: F811
+    from fastapi.testclient import TestClient
+
+    from tests.board_helpers import DEFAULT, HEADERS, submit
+    guest = TestClient(pg_app)
+    number = submit(guest, {"category": "other", "content": "경합 검사"}).json()["number"]
+    start = Barrier(5)
+
+    def attempt(_):
+        start.wait(timeout=10)
+        return TestClient(pg_app).post("/api/suggestions/board/read", headers=HEADERS,
+                                       json={"number": number, "pin": "739582"}).status_code
+
+    with ThreadPoolExecutor(5) as pool:
+        assert sorted(pool.map(attempt, range(5))) == [403, 403, 403, 403, 429]
+    assert guest.post("/api/suggestions/board/read", headers=HEADERS,
+                      json={"number": number, "pin": DEFAULT["pin"]}).status_code == 429

@@ -49,7 +49,7 @@ def test_mobile_public_notice_and_direct_login(tmp_path, notice_browser):  # noq
         assert button.get_attribute("href") == "/auth/google/login?remember=true"
         remember.uncheck()
         assert page.get_by_role("link", name="개인정보처리방침").is_visible()
-        assert page.get_by_text("상담 예약에 필요한 계정 정보와 예약 정보를 처리합니다.").is_visible()
+        assert page.get_by_role("link", name="이용약관").is_visible()
         assert "동의합니다" not in page.locator("body").inner_text()
         assert page.locator("body").evaluate("el => el.scrollWidth <= window.innerWidth")
         SHOTS.mkdir(exist_ok=True, parents=True)

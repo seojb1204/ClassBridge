@@ -1,12 +1,12 @@
 """익명 건의. 작성자·제출 시각을 저장하지 않는다 (날짜만, 한국 기준)."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy import Boolean, CheckConstraint, Date, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, UTCDateTime
 
 SUGGESTION_CATEGORIES = ("lecture", "assignment", "exam", "facility", "other")
 
@@ -27,6 +27,15 @@ class Suggestion(Base):
     status: Mapped[str] = mapped_column(String(20), default="new")
     is_public: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     receipt_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True, index=True)
+    # Only new, deliberately published board entries have a number. Older
+    # public records were shared with signed-in users only.
+    board_number: Mapped[str | None] = mapped_column(String(8), unique=True, index=True)
+    title: Mapped[str | None] = mapped_column(String(100))
+    pin_hash: Mapped[str | None] = mapped_column(String(64))
+    pin_failures: Mapped[int | None]
+    locked_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    revision: Mapped[int | None]
+    withdrawn: Mapped[bool | None]
     deleted_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 

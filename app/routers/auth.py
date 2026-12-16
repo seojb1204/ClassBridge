@@ -210,7 +210,8 @@ def auth_config(request: Request):
     # Some browser engines attach cookies even with credentials="omit".
     # Check delivery before a writer sends any private text or receipt token.
     if request.headers.get("X-Anonymous-Check") == "1":
-        result["private_suggestions_ready"] = SESSION_COOKIE not in request.cookies
+        result["private_suggestions_ready"] = not {
+            "cb_session", "__Host-ds_class", SESSION_COOKIE}.intersection(request.cookies)
     if s.public_notice_enabled:
         result["notice"] = {"version": NOTICE_VERSION, "url": "/privacy", "support_email": s.support_email}
     return result

@@ -271,3 +271,14 @@ git log -1 --format="%H %s" -- QUALITY_REVIEW.md
 git rev-parse quality/classbridge-20261215
 git diff --check ffd0adace303b1da304cf3d2b4facdbbfa44ecd6 HEAD
 ```
+
+
+## 2026-12-16 익명 건의함 변경
+
+- 브랜치 `quality/classbridge-20261215`. 이 변경의 구현 커밋은 `git log -1 --format=%H -- migrations/versions/0018_anonymous_board.py`로 확인한다.
+- 로그인 제출과 학생 메뉴를 제거했다. 로그인 화면에서 계정과 분리한 게시판으로 이동한다. 신규 공개 글은 누구나 볼 수 있고 비밀글은 목록에 제목을 노출하지 않는다. 이전 글을 새 목록에 넣지 않는다. 기존 링크와 내부 메모의 접근 범위를 유지했다.
+- 작성 후 8자리 글 번호를 제공한다. 공개·비밀 모두 6자리 비밀번호를 사용한다. 답변 후 수정 금지, 작성자 삭제 후 복원 금지, 글별 5회 실패 시 10분 잠금 및 접속 주소별 속도 제한을 적용했다. 분실 복구는 지원하지 않는다. 키 교체와 외부 로그에 관한 한계는 docs/anonymity.md에 정리했다.
+- 로그인, 도움말, 예약, 관리자 이력, 설문 편집의 중복 설명을 줄였다. 공개 범위와 개인정보 주의, 마감 및 권한 안내는 유지했다.
+- 격리된 가상 데이터로 서버 기존 530건, 추가 PIN·권한·메모·수정 충돌 검사, PostgreSQL 58건(38.71초), Chromium 작성·답변·수정·삭제 및 기존 링크·QR·권한·접근성 변경 범위를 검증했다. 실패한 구버전 화면 기대값과 DB별 롤백 기대값을 수정하고 재실행했다. 360·390·768·1366px 화면을 확인했다.
+- 재현은 테스트 환경에서 `pytest tests/integration/test_suggestion_visibility.py`, 로컬 TEST_PG_URL로 `pytest tests/postgres`, RUN_E2E=1로 `pytest tests/e2e/test_receipt_visibility.py tests/e2e/test_anonymous_transport.py tests/e2e/test_ui_readability.py`. 이번 변경에서 전체 브라우저 조합, 실제 알림과 실계정 제출, 운영 부하 시험은 제외했다.
+- 배포 전 암호화 백업 검증 완료. 통합 점검 시 기존 링크와 신규 게시판의 분리, 0018 버전, Google 로그인 리디렉션 및 정적 자산 일치를 확인한다. 새 글이 있으면 0017로 DB 다운그레이드를 금지한다.

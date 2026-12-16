@@ -127,7 +127,7 @@ def test_admin_inbox_is_private_and_does_not_mark_professors_read(app, clients):
 
 def test_admin_suggestion_immediate_and_permission_revocation(app, clients):
     from app.db import utcnow
-    from app.services import suggestion_service
+    from tests import board_helpers as suggestion_service
     now = utcnow()
     with app.state.SessionLocal() as db:
         suggestion_service.save(db, 'other', 'private synthetic suggestion', False, now)

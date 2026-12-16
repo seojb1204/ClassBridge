@@ -491,16 +491,15 @@ class Session:
         if self.ctx.browser.browser_type.name == "webkit" and self.errors[start:] == [diagnostic]:
             self.errors.pop()
 
-    def private_writer(self):
+    def private_writer(self, secret=True):
         page = self.page
-        page.get_by_role("region", name="익명 건의 작성").wait_for()
-        action = page.get_by_role("button", name="로그아웃하고 비공개로 작성")
-        if action.is_visible():
-            assert not page.locator("textarea").is_visible()
-            action.click()
-            page.locator("textarea").wait_for()
-            assert page.get_by_label("공개 범위").count() == 0
-            assert self.ctx.request.get(self.base + "/api/me").status == 401
+        assert not page.locator('#nav a[href*="suggestions"]').count()
+        self.ctx.clear_cookies()
+        page.goto(self.base + '/static/suggest.html#write')
+        page.get_by_label("제목").fill("게시판 회귀 검증")
+        page.get_by_label("비밀번호").fill("039182")
+        if secret:
+            page.get_by_label("비밀글 설정").check()
 
     def toast(self, text):
         self.page.wait_for_selector(f".toast:has-text('{text}')")
@@ -795,9 +794,6 @@ def test_survey_create_submit_results(server, browser):
 def test_suggestion_flow(server, browser):
     base, _ = server
     st = Session(browser, base, "student4@test.ac.kr", PC)
-    st.go("/suggestions")
-    st.page.get_by_role("link", name="익명 건의하기", exact=True).click()
-    st.page.get_by_text("이 건의는 Google 계정과 연결되지 않습니다.", exact=True).wait_for()
     st.private_writer()
     assert st.page.get_by_text("DB·서버 기록", exact=False).count() == 0
     assert st.page.get_by_text("이름·학번·연락처나", exact=False).count() == 0
@@ -805,10 +801,10 @@ def test_suggestion_flow(server, browser):
     st.page.get_by_label("유형", exact=False).select_option("assignment")
     st.page.fill("textarea", "<b>과제 마감</b>을 조금 늦춰 주세요")
     with st.page.expect_request("**/api/suggestions/anonymous") as sent:
-        st.page.click("text=익명으로 제출")
+        st.page.click("button:text-is('등록')")
     assert "cookie" not in sent.value.all_headers()
     assert "x-csrf-token" not in sent.value.all_headers()
-    st.toast("익명으로 접수")
+    st.page.get_by_text("건의 접수 완료").wait_for()
     st.close()
     prof = Session(browser, base, "prof@test.ac.kr", PC, service_workers="block")
     prof.go("/suggestions")
@@ -883,12 +879,10 @@ def test_mobile_student_flow(server, browser):
     btn = st.page.locator("text=예약 취소").bounding_box()
     assert btn and btn["height"] >= 40  # 터치하기 쉬운 크기
     st.shot("mobile_03_my_bookings")
-    st.go("/suggestions")
-    st.page.get_by_role("link", name="익명 건의하기", exact=True).click()
     st.private_writer()
     st.page.fill("textarea", "모바일에서 제출")
-    st.page.click("text=익명으로 제출")
-    st.toast("익명으로 접수")
+    st.page.click("button:text-is('등록')")
+    st.page.get_by_text("건의 접수 완료").wait_for()
     st.close()
 
 
@@ -975,14 +969,12 @@ def test_mobile_optional_sections_do_not_render_null(server, browser):
 def test_public_suggestion_reply_trash_and_restore(server, browser):
     base, _ = server
     student = Session(browser, base, "public-board@test.ac.kr", MOBILE)
-    student.go("/suggestions")
-    student.page.get_by_role("link", name="익명 건의하기", exact=True).click()
-    student.page.get_by_label("공개 범위", exact=False).select_option("public")
+    student.private_writer(False)
     student.page.locator("textarea").fill("공개 게시판 회귀 검증 의견")
-    student.page.get_by_role("button", name="익명으로 제출").click()
-    student.toast("익명으로 접수")
-    student.page.get_by_role("link", name="공개 건의 게시판 (로그인 필요)").click()
-    student.page.locator(".public-board .card").filter(has_text="공개 게시판 회귀 검증 의견").wait_for()
+    student.page.get_by_role("button", name="등록", exact=True).click()
+    student.page.get_by_text("목록 보기").click()
+    student.page.locator(".board-row").filter(has_text="게시판 회귀 검증").first.click()
+    student.page.get_by_text("공개 게시판 회귀 검증 의견").wait_for()
     prof = Session(browser, base, "prof@test.ac.kr", PC)
     prof.go("/suggestions")
     card = prof.page.locator(".card").filter(has_text="공개 게시판 회귀 검증 의견")
@@ -998,8 +990,12 @@ def test_public_suggestion_reply_trash_and_restore(server, browser):
     prof.page.locator(".modal").get_by_role("button", name="확인", exact=True).click()
     prof.page.get_by_role("button", name="휴지통", exact=True).click()
     card.get_by_role("button", name="복원").wait_for()
-    student.page.reload()
-    student.page.locator(".public-board").wait_for()
+    with student.page.expect_response("**/api/suggestions/board/read") as missing:
+        student.page.reload()
+    assert missing.value.status == 404
+    student.page.get_by_role("alert").filter(has_text="없는 글").wait_for()
+    if student.errors and "404" in student.errors[0]:
+        student.errors.pop(0)
     assert student.page.get_by_text("공개 게시판 회귀 검증 의견", exact=True).count() == 0
     prof.shot("suggestion_trash")
     card.get_by_role("button", name="복원").click()
@@ -1175,6 +1171,7 @@ def test_site_qr_available_to_guests_students_and_staff(server, browser):
     context = browser.new_context(viewport=MOBILE)
     page = context.new_page()
     page.goto(base)
+    page.locator(".login-share summary").click()
     page.get_by_role("button", name="사이트 접속 QR", exact=True).click()
     page.get_by_alt_text("ClassBridge 사이트 접속 QR 코드").evaluate("img => img.decode()")
     context.close()
@@ -1341,13 +1338,14 @@ def test_guest_opens_writer_from_login(server, browser):
     page = ctx.new_page()
     page.goto(base)
     assert not page.get_by_label("이 기기에서 30일간 로그인 유지").is_checked()
-    page.get_by_role("link", name="로그인 없이 익명 건의하기").click()
-    page.locator("textarea").wait_for()
-    assert not page.locator('a[href="/privacy"]').count()
-    assert page.get_by_label("공개 범위").count() == 0
+    page.get_by_role("link", name="익명 건의함").click()
+    page.get_by_role("link", name="건의 작성").click()
+    page.get_by_label("제목").fill("비회원 작성")
+    page.get_by_label("비밀번호").fill("039182")
+    assert not page.get_by_label("비밀글 설정").is_checked()
     page.locator("textarea").fill("로그인 없는 접수 확인")
-    page.get_by_role("button", name="익명으로 제출").click()
-    page.get_by_text("건의가 익명으로 접수되었습니다").wait_for()
+    page.get_by_role("button", name="등록", exact=True).click()
+    page.get_by_text("건의 접수 완료").wait_for()
     ctx.close()
 
 

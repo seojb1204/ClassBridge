@@ -85,7 +85,7 @@ def test_first_action_and_flat_menu(server, browser, width, height, role):  # no
         p.get_by_role("button", name="더보기 메뉴").click()
         nav = p.locator("#nav")
         assert nav.locator(".bottom-tab-duplicate:visible").count() == 0
-        target = nav.get_by_role("link", name="익명 건의" if role == "student" else "개인 설정", exact=True)
+        target = nav.get_by_role("link", name="도움말 · 문의" if role == "student" else "개인 설정", exact=True)
         expect(target).to_be_visible()
         target.click()
         if role != "student":

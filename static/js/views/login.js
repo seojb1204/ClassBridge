@@ -11,15 +11,15 @@ export async function render(root, reason) {
     location.replace('/auth/google/login?passive=1' + (survey ? '&survey=' + survey : ''));
     return;
   }
-  const parts = [h("h1", {}, "ClassBridge"), h("p", { class: "muted" }, "교수자와 학생을 위한 상담 예약")];
+  const parts = [h("h1", {}, "ClassBridge")];
   if (reason === "expired" || reason === "changed") {
     parts.push(h("p", { class: "notice", role: "status" }, "로그인이 만료되었거나 계정 정보가 변경됐습니다. 다시 로그인해 주세요."));
   } else if (reason === "other-tab") {
     parts.push(h("p", { class: "notice", role: "status" }, "다른 탭에서 로그아웃했습니다."));
   }
-  if (survey) parts.push(h("p", { class: "notice" }, "이 설문은 로그인 후 참여할 수 있습니다. 로그인하면 해당 설문이 바로 열립니다."));
+  if (survey) parts.push(h("p", { class: "notice" }, "로그인하면 설문이 열립니다."));
   const remember = h("input", { type: "checkbox", name: "remember" });
-  if (cfg.dongseol || cfg.google || cfg.dev_login) parts.push(h("label", {}, remember, cfg.dongseol ? " 동설과 세 서비스 30일간 로그인 유지" : " 이 기기에서 30일간 로그인 유지"));
+  const keep = h("label", { class: "login-remember" }, remember, cfg.dongseol ? " 동설과 세 서비스 30일간 로그인 유지" : " 이 기기에서 30일간 로그인 유지");
   if (cfg.google) {
     const params = new URLSearchParams();
     if (survey) params.set("survey", survey);
@@ -33,12 +33,8 @@ export async function render(root, reason) {
     remember.addEventListener("change", updateLink);
     parts.push(link);
   }
-  if (cfg.suggestions) parts.push(h("a", { class: "btn big", href: "/static/suggest.html" }, "로그인 없이 익명 건의하기"));
-  if (cfg.notice) {
-    parts.push(h("p", { class: "muted" }, "상담 예약에 필요한 계정 정보와 예약 정보를 처리합니다."),
-      h("p", {}, h("a", { href: cfg.notice.url, target: "_blank", rel: "noopener" }, "개인정보처리방침")));
-    parts.push(h("p", { class: "muted" }, "문의: ", h("a", { href: `mailto:${cfg.notice.support_email}` }, cfg.notice.support_email)));
-  }
+  if (cfg.google || cfg.dev_login) parts.push(keep);
+  if (cfg.suggestions) parts.push(h("a", { class: "btn big board-entry", href: "/static/suggest.html", rel: "noreferrer" }, "익명 건의함"));
   if (cfg.dev_login) {
     const email = h("input", { type: "email", required: true, placeholder: "student1@test.ac.kr", name: "email" });
     const btn = h("button", { class: "btn", type: "submit" }, "개발용 로그인");
@@ -52,8 +48,12 @@ export async function render(root, reason) {
     parts.push(form);
   }
   if (!cfg.google && !cfg.dev_login) parts.push(h("p", { class: "error-box" }, "로그인 방식이 설정되지 않았습니다. 관리자에게 문의하세요."));
-  parts.push(h("p", {}, h("a", { href: "/static/about.html" }, "서비스 소개"), " · ", h("a", { href: "/static/terms.html" }, "이용약관")));
-  parts.push(h("a", { class: "ds-return", href: "https://dongseol.whimsicalhake16.chatgpt.site/" }, "← 동설 홈"));
-  parts.push(h("div", { class: "actions" }, siteQrButton(), copySiteLink()));
+  parts.push(h("div", { class: "login-links" },
+    cfg.notice ? h("a", { href: cfg.notice.url, target: "_blank", rel: "noopener" }, "개인정보처리방침") : null,
+    h("a", { href: "/static/terms.html" }, "이용약관"), h("a", { href: "/static/about.html" }, "서비스 소개")),
+    h("div", { class: "actions login-tools" },
+      h("a", { class: "ds-return", href: "https://dongseol.whimsicalhake16.chatgpt.site/" }, "← 동설 홈"),
+      h("details", { class: "login-share" }, h("summary", {}, "공유"), h("div", { class: "actions" }, siteQrButton(), copySiteLink()))));
+  document.body.classList.add("login-page");
   mount(root, h("div", { class: "login-box panel" }, parts));
 }

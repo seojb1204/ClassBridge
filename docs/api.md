@@ -84,8 +84,10 @@
 | GET | `/api/students` | booking:manage | 활성 학생 목록 |
 | POST | `/api/students/search` | booking:manage | 대리 예약·내려받기 대상 학생 검색 및 페이징 |
 | GET | `/api/suggestions` | suggestion:read | 관리용 건의 목록과 필터 |
-| POST | `/api/suggestions` | suggestion:submit | 학생 계정에서 익명 건의 제출. 공개 여부 선택 |
-| POST | `/api/suggestions/anonymous` | 비로그인 | 로그인 쿠키 없이 비공개 건의 제출 |
+| POST | `/api/suggestions/anonymous` | 비로그인 | 로그인 없이 6자리 비밀번호로 공개글 또는 비밀글 등록 |
+| GET | `/api/suggestions/board` | 비로그인 | 새 게시판 · 비밀글 제목과 본문은 제외 |
+| POST | `/api/suggestions/board/change` | 글 비밀번호 | 글 번호와 비밀번호 확인 후 수정 또는 삭제 |
+| POST | `/api/suggestions/board/read` | 비밀글 비밀번호 | 공개글 또는 비밀번호를 확인한 비밀글 조회 |
 | GET | `/api/suggestions/public` | slot:view | 공개 건의와 공개 답변만 조회 |
 | POST | `/api/suggestions/receipt` | 확인 토큰 | 본문에 제출한 토큰으로 한 건의 상태와 전달 대상 답변 조회 |
 | POST | `/api/suggestions/search` | suggestion:read | 요청 본문으로 건의 검색 |

@@ -6,6 +6,7 @@ from sqlalchemy.exc import DataError, SQLAlchemyError
 
 from app.config import Settings
 from app.models import Suggestion, Survey
+from tests.board_helpers import submit
 
 MARKER = "개인상담내용"
 
@@ -36,10 +37,10 @@ def test_sqlite_and_kst_input_limits(app, clients):
 def test_unsupported_characters_never_become_partial_submissions(app, clients):
     p = clients["s1"]
     data = {"category": "other", "content": "한글\x00다음 줄"}
-    r = p.post("/api/suggestions", json=data)
+    r = submit(p, data)
     assert r.status_code == 422
     assert r.json()["fields"] == ["content"]
-    assert p.post("/api/suggestions", json={**data, "content": "한글\n😀 다음 줄"}).status_code == 201
+    assert submit(p, {**data, "content": "한글\n😀 다음 줄"}).status_code == 201
     with app.state.SessionLocal() as db:
         assert db.scalars(select(Suggestion.content)).all() == ["한글\n😀 다음 줄"]
 
