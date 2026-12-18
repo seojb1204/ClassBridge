@@ -198,3 +198,32 @@ def test_inbox_timer_preserves_scroll_filter_and_stops(server, browser):  # noqa
     p.clock.run_for(61000)
     assert len(calls) == before
     s.close()
+
+
+@pytest.mark.parametrize("role,width,height", [("prof", 360, 640), ("admin", 390, 844)])
+def test_mobile_logout_over_schedule(server, browser, role, width, height):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, f"{role}@test.ac.kr", {"width": width, "height": height}, service_workers="block")
+    s.go("/slots")
+    p = s.page
+    add = p.locator(".schedule-fab")
+    menu = p.get_by_role("button", name="더보기 메뉴")
+    expect(add).to_be_visible()
+    menu.click()
+    logout = p.locator("#nav").get_by_role("button", name="로그아웃")
+    logout.scroll_into_view_if_needed()
+    s.shot(f"schedule-menu-{width}")
+    assert logout.evaluate("""el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }""")
+    expect(add).to_be_hidden()
+    logout.press("Escape")
+    add.click(timeout=3000)
+    expect(p.locator(".registration-sheet")).to_be_visible()
+    s.go("/slots")
+    menu.click()
+    logout.click(timeout=3000)
+    expect(p.get_by_role("button", name="개발용 로그인")).to_be_visible()
+    assert s.ctx.request.get(base + "/api/me").status == 401
+    s.close()

@@ -984,6 +984,7 @@ body:has(.registration-sheet) { overflow: hidden; }
   .minimal-timetable .week-nav { margin-top: 0; }
   .minimal-timetable .mobile-grid-wrap { max-height: calc(100dvh - 172px - var(--mobile-tabs-height, 76px)); }
   .schedule-fab { right: 16px; bottom: calc(var(--mobile-tabs-height, 76px) + 14px); }
+  body:has(#nav.open) .schedule-fab { display: none; }
   .registration-backdrop { padding: 0; align-items: flex-end; }
   .registration-sheet { width: 100%; max-height: calc(100dvh - 60px); border-radius: 20px 20px 0 0;
     padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px)); }
