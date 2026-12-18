@@ -57,7 +57,17 @@ def test_credential_change_while_writing_requires_explicit_logout_before_private
     other.goto(base + "/#/my-bookings")
     other.locator("body[data-ready='/my-bookings']").wait_for()
     page.get_by_role("button", name="더보기 메뉴", exact=True).click()
-    page.get_by_role("link", name="익명 건의함", exact=True).click()
+    link = page.get_by_role("link", name="익명 건의함", exact=True)
+    link.click()
+    dialog = page.get_by_role("dialog", name="익명 건의함")
+    expect(dialog).to_contain_text("로그인 정보는 건의에 포함되지 않습니다.")
+    capture(s, "student-board-confirm")
+    dialog.get_by_role("button", name="돌아가기").click()
+    expect(dialog).to_have_count(0)
+    assert not checks and not sent
+    page.get_by_role("button", name="더보기 메뉴").click()
+    link.click()
+    dialog.get_by_role("button", name="계속하기").click()
     page.get_by_role("link", name="건의 작성").click()
     page.get_by_label("제목").fill("테스트 제목")
     page.get_by_label("비밀번호").fill("039182")
@@ -79,6 +89,25 @@ def test_credential_change_while_writing_requires_explicit_logout_before_private
     assert len(sent) == 1 and sent[0].url == base + "/api/suggestions/anonymous"
     assert not {"cookie", "x-csrf-token"} & sent[0].all_headers().keys()
     assert sent[0].post_data_json["is_public"] is False
+    assert s.ctx.request.get(base + "/api/me").status == 200
+    s.close()
+
+
+def test_desktop_board_keyboard(server, browser):  # noqa: F811
+    base, _ = server
+    s = Session(browser, base, "student-desktop@example.test", {"width": 1366, "height": 850})
+    page = s.page
+    link = page.get_by_role("link", name="익명 건의함", exact=True)
+    link.press("Enter")
+    dialog = page.get_by_role("dialog", name="익명 건의함")
+    expect(dialog).to_contain_text("로그아웃 후 메인 화면")
+    page.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    expect(link).to_be_focused()
+    link.click()
+    dialog.get_by_role("button", name="계속하기").click()
+    expect(page.get_by_role("link", name="건의 작성")).to_be_visible()
+    assert page.evaluate("document.referrer") == ""
     assert s.ctx.request.get(base + "/api/me").status == 200
     s.close()
 

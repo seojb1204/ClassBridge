@@ -9,7 +9,7 @@ import { bindSession, logout } from "./session.js";
 import { refreshBadge } from "./support-counts.js";
 import { go, navItems, resolve, route } from "./router.js";
 import { can, feature, state } from "./state.js";
-import { h, mount } from "./ui.js";
+import { h, modal, mount } from "./ui.js";
 import * as admin from "./views/admin.js";
 import * as announcement from "./views/announcement.js";
 import * as login from "./views/login.js";
@@ -100,6 +100,19 @@ function renderMobileTabs() {
   }
 }
 
+async function enterAnonymousBoard(event) {
+  event.preventDefault();
+  const { href } = event.currentTarget;
+  if (event.currentTarget.closest(".nav.open")) closeMobileMenu(true);
+  const proceed = await modal("익명 건의함", h("p", {},
+    "로그인 정보는 건의에 포함되지 않습니다. 더욱 안심하고 이용하려면 로그아웃 후 메인 화면의 익명 건의함을 이용해 주세요."
+  ), [
+    { label: "돌아가기", value: false },
+    { label: "계속하기", value: true, primary: true },
+  ], { focusDialog: true });
+  if (proceed) h("a", { href, rel: "noreferrer" }).click();
+}
+
 function renderChrome() {
   const nav = document.getElementById("nav");
   const items = navItems();
@@ -121,7 +134,7 @@ function renderChrome() {
   } else {
     mount(nav, items.map(link));
     if (feature("suggestions")) nav.append(h("a", {
-      href: "/static/suggest.html", rel: "noreferrer",
+      href: "/static/suggest.html", rel: "noreferrer", onclick: enterAnonymousBoard,
     }, navIcon("/suggestions"), h("span", {}, "익명 건의함")));
   }
   nav.addEventListener("toggle", event => {
